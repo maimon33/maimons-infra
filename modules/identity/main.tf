@@ -29,6 +29,16 @@ data "aws_iam_policy_document" "host" {
 
   statement {
     actions = [
+      "s3:GetObject",
+    ]
+    effect = "Allow"
+    resources = [
+      "arn:aws:s3:::maimons-infra/*",
+    ]
+  }
+
+  statement {
+    actions = [
       "ecr:BatchCheckLayerAvailability",
       "ecr:BatchGetImage",
       "ecr:GetDownloadUrlForLayer",

@@ -3,11 +3,11 @@ name: Deploy Service
 on:
   workflow_dispatch:
     inputs:
-      image_uri:
-        description: 'ECR image URI'
+      service_name:
+        description: 'Service name (e.g., mosar)'
         required: true
       image_tag:
-        description: 'Image tag'
+        description: 'ECR image tag (commit SHA or version)'
         required: true
   workflow_call:
     inputs:
@@ -70,9 +70,6 @@ jobs:
       health_check_result: ${{ steps.finalize.outputs.health_check_result }}
 
     steps:
-      - name: Checkout service repository
-        uses: actions/checkout@v4
-
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -80,11 +77,36 @@ jobs:
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: eu-central-1
 
+      - name: Deploy via S3 script (simple mode)
+        if: ${{ github.event.inputs.service_name != null && github.event.inputs.image_tag != null && inputs.docker_compose_path == null }}
+        env:
+          SERVICE_NAME: ${{ github.event.inputs.service_name || inputs.service_name }}
+          IMAGE_TAG: ${{ github.event.inputs.image_tag || inputs.image_tag }}
+        run: |
+          echo "Deploying $SERVICE_NAME with image tag $IMAGE_TAG via S3 script..."
+
+          COMMAND="aws s3 cp s3://maimons-infra/$SERVICE_NAME/deploy.sh /tmp/deploy.sh && chmod +x /tmp/deploy.sh && IMAGE_TAG=$IMAGE_TAG /tmp/deploy.sh"
+
+          aws ssm send-command \
+            --document-name "AWS-RunShellScript" \
+            --parameters "commands=['$COMMAND']" \
+            --targets "Key=tag:Service,Values=$SERVICE_NAME" \
+            --region eu-central-1 \
+            --output text
+
+          echo "Deploy script executed on instance with tag Service=$SERVICE_NAME"
+
+      - name: Checkout service repository
+        if: ${{ inputs.docker_compose_path != null }}
+        uses: actions/checkout@v4
+
       - name: Login to Amazon ECR
+        if: ${{ inputs.docker_compose_path != null }}
         id: login-ecr
         uses: aws-actions/amazon-ecr-login@v2
 
       - name: Validate port is in allowed range
+        if: ${{ inputs.docker_compose_path != null }}
         run: |
           PORT=${{ inputs.port }}
           if [[ ! $PORT =~ ^[0-9]+$ ]] || [ $PORT -lt 3000 ] || [ $PORT -gt 4999 ]; then
@@ -94,6 +116,7 @@ jobs:
           echo "Port $PORT is valid"
 
       - name: Build Docker image
+        if: ${{ inputs.docker_compose_path != null }}
         id: build-image
         env:
           ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
@@ -106,6 +129,7 @@ jobs:
           echo "image=$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG" >> $GITHUB_OUTPUT
 
       - name: Push Docker image to ECR
+        if: ${{ inputs.docker_compose_path != null }}
         env:
           ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
           ECR_REPOSITORY: ${{ inputs.service_name }}
@@ -116,6 +140,7 @@ jobs:
           docker push $ECR_REGISTRY/$ECR_REPOSITORY:latest
 
       - name: Deploy via SSM - Validate port availability
+        if: ${{ inputs.docker_compose_path != null }}
         id: ssm-validate-port
         env:
           EC2_INSTANCE_ID: ${{ secrets.EC2_INSTANCE_ID }}
@@ -165,6 +190,7 @@ jobs:
             --output text
 
       - name: Deploy via SSM - Pull service repository
+        if: ${{ inputs.docker_compose_path != null }}
         id: ssm-pull-repo
         env:
           EC2_INSTANCE_ID: ${{ secrets.EC2_INSTANCE_ID }}
@@ -225,6 +251,7 @@ jobs:
             --output text
 
       - name: Deploy via SSM - Blue-green deploy
+        if: ${{ inputs.docker_compose_path != null }}
         id: ssm-deploy-containers
         env:
           EC2_INSTANCE_ID: ${{ secrets.EC2_INSTANCE_ID }}
@@ -303,6 +330,7 @@ jobs:
             --output text
 
       - name: Health check - Poll endpoint
+        if: ${{ inputs.docker_compose_path != null }}
         id: health-check
         env:
           EC2_INSTANCE_ID: ${{ secrets.EC2_INSTANCE_ID }}
@@ -379,7 +407,7 @@ jobs:
             --output text
 
       - name: Rollback on health check failure
-        if: failure() && steps.health-check.outcome == 'failure'
+        if: ${{ inputs.docker_compose_path != null && failure() && steps.health-check.outcome == 'failure' }}
         id: rollback
         env:
           EC2_INSTANCE_ID: ${{ secrets.EC2_INSTANCE_ID }}
@@ -462,7 +490,7 @@ jobs:
             --output text
 
       - name: Apply Terraform for Cloudflare routes
-        if: success()
+        if: ${{ inputs.docker_compose_path != null && success() }}
         id: terraform-apply
         env:
           TERRAFORM_PATH: ${{ inputs.terraform_path }}

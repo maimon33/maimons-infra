@@ -43,15 +43,16 @@
       "Resource": "${KMS_KEY_ARN}"
     },
     {
-      "Sid": "S3BackupRead",
+      "Sid": "S3BackupAccess",
       "Effect": "Allow",
       "Action": [
         "s3:GetObject",
-        "s3:ListBucket"
+        "s3:ListBucket",
+        "s3:PutObject"
       ],
       "Resource": [
         "${S3_BUCKET_ARN}",
-        "${S3_BUCKET_ARN}/mosar/*"
+        "${S3_BUCKET_ARN}/*"
       ]
     },
     {
