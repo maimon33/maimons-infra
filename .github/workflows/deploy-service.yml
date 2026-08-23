@@ -9,9 +9,6 @@ on:
       image_tag:
         description: 'ECR image tag (commit SHA or version)'
         required: true
-      ec2_instance_id:
-        description: 'EC2 instance ID (optional, uses tag lookup if not provided)'
-        required: false
   workflow_call:
     inputs:
       service_name:
@@ -92,112 +89,72 @@ jobs:
 
       - name: Deploy via S3 script (simple mode)
         if: ${{ steps.mode.outputs.mode == 'simple' }}
-        id: simple-deploy
         env:
           SERVICE_NAME: ${{ github.event.inputs.service_name }}
           IMAGE_TAG: ${{ github.event.inputs.image_tag }}
         run: |
-          echo "Deploying $SERVICE_NAME with image tag $IMAGE_TAG via S3 script..."
+          echo "Deploying $SERVICE_NAME with image tag $IMAGE_TAG..."
 
           COMMAND=$(cat <<'EOF'
           set -euo pipefail
-
           DEPLOY_DIR="/tmp/deploy-$SERVICE_NAME-$(date +%s)"
           mkdir -p "$DEPLOY_DIR"
           cd "$DEPLOY_DIR"
-
           echo "Downloading deployment files from S3..."
           aws s3 cp s3://maimons-infra/$SERVICE_NAME/deploy.sh ./deploy.sh
           aws s3 cp s3://maimons-infra/$SERVICE_NAME/docker-compose.prod.yml ./docker-compose.prod.yml
-
           chmod +x ./deploy.sh
           IMAGE_TAG=$IMAGE_TAG ./deploy.sh
           EOF
           )
 
-          COMMAND_ID=$(aws ssm send-command \
+          # Send command to instances with Service tag
+          RESULT=$(aws ssm send-command \
             --document-name "AWS-RunShellScript" \
             --parameters "commands=['$COMMAND']" \
             --targets "Key=tag:Service,Values=$SERVICE_NAME" \
             --region eu-central-1 \
-            --query 'Command.CommandId' \
-            --output text)
+            --output json)
 
+          COMMAND_ID=$(echo "$RESULT" | jq -r '.Command.CommandId')
           echo "Command ID: $COMMAND_ID"
-          echo "Waiting for deployment to complete..."
 
-          # Get the instance ID
-          INSTANCE_ID="${{ github.event.inputs.ec2_instance_id }}"
-          if [ -z "$INSTANCE_ID" ] || [ "$INSTANCE_ID" = "null" ]; then
-            echo "Looking up EC2 instance by tag Service=$SERVICE_NAME..."
-            INSTANCE_ID=$(aws ec2 describe-instances \
-              --filters "Name=tag:Service,Values=$SERVICE_NAME" "Name=instance-state-name,Values=running" \
-              --region eu-central-1 \
-              --query 'Reservations[0].Instances[0].InstanceId' \
-              --output text)
-          fi
-
-          if [ "$INSTANCE_ID" = "None" ] || [ -z "$INSTANCE_ID" ]; then
-            echo "ERROR: Could not find running EC2 instance (tag: Service=$SERVICE_NAME, or pass ec2_instance_id input)" >&2
-            echo "Available instances with Service tag:" >&2
-            aws ec2 describe-instances \
-              --filters "Name=tag:Service,Values=$SERVICE_NAME" \
-              --region eu-central-1 \
-              --query 'Reservations[*].Instances[*].[InstanceId,State.Name,Tags[?Key==`Service`].Value]' \
-              --output table 2>/dev/null || echo "None found" >&2
-            exit 1
-          fi
-
-          echo "Target instance: $INSTANCE_ID"
-
-          # Poll command status until complete
-          for i in {1..60}; do
-            STATUS=$(aws ssm get-command-invocation \
+          # Wait for command completion
+          for i in {1..90}; do
+            CMD_STATUS=$(aws ssm get-command-invocations \
               --command-id "$COMMAND_ID" \
-              --instance-id "$INSTANCE_ID" \
               --region eu-central-1 \
-              --query 'Status' \
-              --output text 2>/dev/null || echo "Pending")
+              --query 'CommandInvocations[0].Status' \
+              --output text 2>/dev/null)
 
-            if [ "$STATUS" = "Success" ] || [ "$STATUS" = "Failed" ]; then
-              echo "Command status: $STATUS"
+            if [ "$CMD_STATUS" = "Success" ] || [ "$CMD_STATUS" = "Failed" ]; then
               break
             fi
-
-            printf "[%2d/60] Status: %s\r" "$i" "$STATUS"
+            printf "[%2d/90] Status: %s\r" "$i" "$CMD_STATUS"
             sleep 2
           done
 
-          # Get command output
-          OUTPUT=$(aws ssm get-command-invocation \
+          # Get output
+          aws ssm get-command-invocations \
             --command-id "$COMMAND_ID" \
-            --instance-id "$INSTANCE_ID" \
             --region eu-central-1 \
-            --query 'StandardOutputContent' \
-            --output text 2>/dev/null || echo "")
+            --query 'CommandInvocations[0].[StandardOutputContent,StandardErrorContent,Status]' \
+            --output json | jq -r '.[] | select(length > 0)' | while read line; do
+              echo "$line"
+            done
 
-          ERROR_OUTPUT=$(aws ssm get-command-invocation \
+          # Check final status
+          FINAL_STATUS=$(aws ssm get-command-invocations \
             --command-id "$COMMAND_ID" \
-            --instance-id "$INSTANCE_ID" \
             --region eu-central-1 \
-            --query 'StandardErrorContent' \
-            --output text 2>/dev/null || echo "")
+            --query 'CommandInvocations[0].Status' \
+            --output text)
 
-          echo ""
-          echo "=== Deployment Output ==="
-          echo "$OUTPUT"
-
-          if [ -n "$ERROR_OUTPUT" ]; then
-            echo "=== Errors ==="
-            echo "$ERROR_OUTPUT" >&2
-          fi
-
-          if [ "$STATUS" != "Success" ]; then
-            echo "ERROR: Deployment command failed with status: $STATUS"
+          if [ "$FINAL_STATUS" != "Success" ]; then
+            echo "ERROR: Deployment failed with status: $FINAL_STATUS" >&2
             exit 1
           fi
-
-          echo "✓ Deployment completed successfully"
+          echo "✓ Deployment successful"
 
       - name: Checkout service repository
         if: ${{ steps.mode.outputs.mode == 'full' }}
