@@ -9,6 +9,9 @@ on:
       image_tag:
         description: 'ECR image tag (commit SHA or version)'
         required: true
+      ec2_instance_id:
+        description: 'EC2 instance ID (optional, uses tag lookup if not provided)'
+        required: false
   workflow_call:
     inputs:
       service_name:
@@ -123,15 +126,25 @@ jobs:
           echo "Command ID: $COMMAND_ID"
           echo "Waiting for deployment to complete..."
 
-          # Get the instance ID from the service tag
-          INSTANCE_ID=$(aws ec2 describe-instances \
-            --filters "Name=tag:Service,Values=$SERVICE_NAME" "Name=instance-state-name,Values=running" \
-            --region eu-central-1 \
-            --query 'Reservations[0].Instances[0].InstanceId' \
-            --output text)
+          # Get the instance ID
+          INSTANCE_ID="${{ github.event.inputs.ec2_instance_id }}"
+          if [ -z "$INSTANCE_ID" ] || [ "$INSTANCE_ID" = "null" ]; then
+            echo "Looking up EC2 instance by tag Service=$SERVICE_NAME..."
+            INSTANCE_ID=$(aws ec2 describe-instances \
+              --filters "Name=tag:Service,Values=$SERVICE_NAME" "Name=instance-state-name,Values=running" \
+              --region eu-central-1 \
+              --query 'Reservations[0].Instances[0].InstanceId' \
+              --output text)
+          fi
 
           if [ "$INSTANCE_ID" = "None" ] || [ -z "$INSTANCE_ID" ]; then
-            echo "ERROR: Could not find running EC2 instance with tag Service=$SERVICE_NAME"
+            echo "ERROR: Could not find running EC2 instance (tag: Service=$SERVICE_NAME, or pass ec2_instance_id input)" >&2
+            echo "Available instances with Service tag:" >&2
+            aws ec2 describe-instances \
+              --filters "Name=tag:Service,Values=$SERVICE_NAME" \
+              --region eu-central-1 \
+              --query 'Reservations[*].Instances[*].[InstanceId,State.Name,Tags[?Key==`Service`].Value]' \
+              --output table 2>/dev/null || echo "None found" >&2
             exit 1
           fi
 
