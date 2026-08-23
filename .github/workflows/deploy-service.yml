@@ -95,6 +95,25 @@ jobs:
         run: |
           echo "Deploying $SERVICE_NAME with image tag $IMAGE_TAG..."
 
+          # Find instances that support this service
+          # Looks for either Service=$SERVICE_NAME or Services tag containing $SERVICE_NAME
+          INSTANCES=$(aws ec2 describe-instances \
+            --filters \
+              "Name=instance-state-name,Values=running" \
+              "Name=tag-key,Values=Services" \
+            --region eu-central-1 \
+            --query "Reservations[*].Instances[*].[InstanceId,Tags[?Key=='Services'].Value|[0]]" \
+            --output text | while read id services; do
+              if echo "$services" | grep -qE "(^|,)$SERVICE_NAME(,|$)"; then
+                echo "$id"
+              fi
+            done)
+
+          if [ -z "$INSTANCES" ]; then
+            echo "ERROR: No instances found with service $SERVICE_NAME in Services tag" >&2
+            exit 1
+          fi
+
           COMMAND=$(cat <<'EOF'
           set -euo pipefail
           DEPLOY_DIR="/tmp/deploy-$SERVICE_NAME-$(date +%s)"
@@ -108,11 +127,11 @@ jobs:
           EOF
           )
 
-          # Send command to instances with Service tag
+          # Send command to found instances
           RESULT=$(aws ssm send-command \
             --document-name "AWS-RunShellScript" \
             --parameters "commands=['$COMMAND']" \
-            --targets "Key=tag:Service,Values=$SERVICE_NAME" \
+            --instance-ids $INSTANCES \
             --region eu-central-1 \
             --output json)
 
