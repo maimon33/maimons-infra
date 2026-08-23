@@ -38,17 +38,6 @@ output "instance_id" {
   value       = module.compute.instance_id
 }
 
-output "iam_user_access_keys" {
-  description = "Access key IDs for service deployment users (use in GitHub Secrets)"
-  value       = module.iam_users.access_key_ids
-  sensitive   = true
-}
-
-output "iam_user_access_secrets" {
-  description = "Secret access keys for service deployment users (use in GitHub Secrets)"
-  value       = module.iam_users.access_key_secrets
-  sensitive   = true
-}
 
 output "iam_user_names" {
   description = "IAM user names for service deployment"
@@ -60,15 +49,4 @@ output "maimons_infra_user_name" {
   value       = module.iam_users.maimons_infra_user_name
 }
 
-output "maimons_infra_access_key_id" {
-  description = "Maimons-infra deployment access key ID (use in GitHub Secrets as AWS_ACCESS_KEY_ID)"
-  value       = module.iam_users.maimons_infra_access_key_id
-  sensitive   = true
-}
-
-output "maimons_infra_access_key_secret" {
-  description = "Maimons-infra deployment secret access key (use in GitHub Secrets as AWS_SECRET_ACCESS_KEY)"
-  value       = module.iam_users.maimons_infra_access_key_secret
-  sensitive   = true
-}
 

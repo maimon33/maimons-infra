@@ -16,14 +16,6 @@ resource "aws_iam_user" "maimons_infra_user" {
   })
 }
 
-resource "aws_iam_access_key" "maimons_infra_key" {
-  user       = aws_iam_user.maimons_infra_user.name
-  depends_on = [aws_iam_user_policy.maimons_infra_policy]
-
-  lifecycle {
-    create_before_destroy = true
-  }
-}
 
 resource "aws_iam_user_policy" "maimons_infra_policy" {
   name   = "${var.name_prefix}-deploy"
@@ -42,17 +34,6 @@ resource "aws_iam_user" "service_user" {
   })
 }
 
-# Access keys for each service user
-resource "aws_iam_access_key" "service_key" {
-  for_each = toset(var.services)
-
-  user       = aws_iam_user.service_user[each.value].name
-  depends_on = [aws_iam_user_policy.service_policy]
-
-  lifecycle {
-    create_before_destroy = true
-  }
-}
 
 # Service deployment policy
 resource "aws_iam_user_policy" "service_policy" {

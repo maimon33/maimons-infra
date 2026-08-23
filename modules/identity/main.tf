@@ -112,7 +112,11 @@ resource "aws_iam_openid_connect_provider" "github" {
   count = var.manage_github_oidc_provider ? 1 : 0
 
   client_id_list  = ["sts.amazonaws.com"]
-  thumbprint_list = ["227203b5317f3818cab5b5ce596132bf36748c0e"]
+  thumbprint_list = [
+    "227203b5317f3818cab5b5ce596132bf36748c0e",
+    "1b511abead59c6ce207077c0ef0bbc03dcc5f86b",
+    "6938fd4d98bab03faadb97b34396831e3780aea1"
+  ]
   url             = "https://token.actions.githubusercontent.com"
 
   tags = var.tags
@@ -131,9 +135,30 @@ data "aws_iam_policy_document" "github_oidc_assume" {
     }
 
     condition {
+      test     = "StringEquals"
+      variable = "token.actions.githubusercontent.com:aud"
+      values   = ["sts.amazonaws.com"]
+    }
+
+    condition {
       test     = "StringLike"
       variable = "token.actions.githubusercontent.com:sub"
-      values   = ["repo:maimon33/*"]
+      values   = ["repo:maimon33*"]
+    }
+
+    condition {
+      test     = "ForAnyValue:StringEquals"
+      variable = "token.actions.githubusercontent.com:repository"
+      values = [
+        "maimon33/maimons-infra",
+        "maimon33/mosar.maimons.org",
+        "maimon33/notes",
+        "maimon33/kube-man",
+        "maimon33/dmarcer",
+        "maimon33/trufo",
+        "maimon33/uptime",
+        "maimon33/games",
+      ]
     }
   }
 }
