@@ -96,18 +96,22 @@ jobs:
           echo "Deploying $SERVICE_NAME with image tag $IMAGE_TAG..."
 
           # Find instances that support this service
-          # Looks for either Service=$SERVICE_NAME or Services tag containing $SERVICE_NAME
+          echo "Looking for instances with service: $SERVICE_NAME"
           INSTANCES=$(aws ec2 describe-instances \
             --filters \
               "Name=instance-state-name,Values=running" \
               "Name=tag-key,Values=Services" \
             --region eu-central-1 \
             --query "Reservations[*].Instances[*].[InstanceId,Tags[?Key=='Services'].Value|[0]]" \
-            --output text | while read id services; do
-              if echo "$services" | grep -qE "(^|,)$SERVICE_NAME(,|$)"; then
-                echo "$id"
-              fi
-            done)
+            --output text)
+
+          echo "All instances with Services tag:"
+          echo "$INSTANCES"
+
+          # Filter for matching service
+          INSTANCES=$(echo "$INSTANCES" | awk -v svc="$SERVICE_NAME" '$2 ~ "(^|,)" svc "(,|$)" {print $1}')
+
+          echo "Filtered instances: $INSTANCES"
 
           if [ -z "$INSTANCES" ]; then
             echo "ERROR: No instances found with service $SERVICE_NAME in Services tag" >&2
