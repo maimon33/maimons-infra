@@ -1,0 +1,137 @@
+name: Test SSM
+
+on:
+  workflow_dispatch:
+    inputs:
+      instance_id:
+        description: 'EC2 instance ID to test'
+        required: true
+      service_name:
+        description: 'Service name to test in Services tag filter'
+        required: false
+        default: 'mosar'
+
+jobs:
+  test-ssm:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+
+    steps:
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::236565801201:role/maimons-infra-github-ssm
+          aws-region: eu-central-1
+          audience: sts.amazonaws.com
+
+      - name: Check EC2 instance
+        env:
+          INSTANCE_ID: ${{ github.event.inputs.instance_id }}
+        run: |
+          echo "=== EC2 Instance Details ==="
+          aws ec2 describe-instances \
+            --instance-ids $INSTANCE_ID \
+            --region eu-central-1 \
+            --query 'Reservations[0].Instances[0].[InstanceId,State.Name,IamInstanceProfile.Arn,Tags[?Key==`Services`].Value|[0]]' \
+            --output table
+
+      - name: Verify IAM role has SSM policy
+        env:
+          INSTANCE_ID: ${{ github.event.inputs.instance_id }}
+        run: |
+          echo "=== Checking IAM Role ==="
+          ROLE_NAME=$(aws ec2 describe-instances \
+            --instance-ids $INSTANCE_ID \
+            --region eu-central-1 \
+            --query 'Reservations[0].Instances[0].IamInstanceProfile.Arn' \
+            --output text | cut -d'/' -f2)
+
+          echo "Role: $ROLE_NAME"
+          echo ""
+          echo "=== Attached Policies ==="
+          aws iam list-attached-role-policies \
+            --role-name $ROLE_NAME \
+            --output table
+
+          echo ""
+          echo "Checking for AmazonSSMManagedInstanceCore..."
+          if aws iam list-attached-role-policies \
+            --role-name $ROLE_NAME \
+            --query 'AttachedPolicies[?PolicyName==`AmazonSSMManagedInstanceCore`]' \
+            --output text | grep -q AmazonSSMManagedInstanceCore; then
+            echo "✓ SSM policy is attached"
+          else
+            echo "✗ WARNING: SSM policy not found!"
+          fi
+
+      - name: Send test command
+        id: test-cmd
+        env:
+          INSTANCE_ID: ${{ github.event.inputs.instance_id }}
+        run: |
+          echo "=== Sending test command ==="
+          CMD_ID=$(aws ssm send-command \
+            --instance-ids $INSTANCE_ID \
+            --document-name "AWS-RunShellScript" \
+            --parameters "commands=['echo TEST_OUTPUT && date && whoami && df -h']" \
+            --region eu-central-1 \
+            --query 'Command.CommandId' \
+            --output text)
+
+          echo "Command ID: $CMD_ID"
+          echo "cmd_id=$CMD_ID" >> $GITHUB_OUTPUT
+
+      - name: Poll command status
+        env:
+          INSTANCE_ID: ${{ github.event.inputs.instance_id }}
+          CMD_ID: ${{ steps.test-cmd.outputs.cmd_id }}
+        run: |
+          echo "=== Polling command status ==="
+          for i in {1..30}; do
+            STATUS=$(aws ssm get-command-invocations \
+              --command-id $CMD_ID \
+              --region eu-central-1 \
+              --query 'CommandInvocations[0].Status' \
+              --output text 2>/dev/null || echo "Pending")
+
+            printf "[%2d/30] Status: %s\n" "$i" "$STATUS"
+
+            if [ "$STATUS" != "Pending" ] && [ "$STATUS" != "InProgress" ]; then
+              break
+            fi
+            sleep 2
+          done
+
+      - name: Show command output
+        env:
+          INSTANCE_ID: ${{ github.event.inputs.instance_id }}
+          CMD_ID: ${{ steps.test-cmd.outputs.cmd_id }}
+        run: |
+          echo "=== Command Output ==="
+          aws ssm get-command-invocations \
+            --command-id $CMD_ID \
+            --region eu-central-1 \
+            --query 'CommandInvocations[0].[Status,StandardOutputContent,StandardErrorContent]' \
+            --output text
+
+      - name: Test service tag filtering
+        env:
+          SERVICE_NAME: ${{ github.event.inputs.service_name }}
+        run: |
+          echo "=== Testing instance filtering for service: $SERVICE_NAME ==="
+          FOUND=$(aws ec2 describe-instances \
+            --filters \
+              "Name=instance-state-name,Values=running" \
+              "Name=tag-key,Values=Services" \
+            --region eu-central-1 \
+            --query "Reservations[*].Instances[*].[InstanceId,Tags[?Key=='Services'].Value|[0]]" \
+            --output text | grep "$SERVICE_NAME" | cut -f1)
+
+          if [ -n "$FOUND" ]; then
+            echo "✓ Found instances with $SERVICE_NAME:"
+            echo "$FOUND"
+          else
+            echo "✗ No instances found with service $SERVICE_NAME"
+          fi
