@@ -70,6 +70,7 @@ module "compute" {
   name_prefix           = var.project_name
   root_volume_size      = var.root_volume_size
   security_group_ids    = [module.network.security_group_id]
+  services              = join(",", local.services)
   subnet_id             = module.network.subnet_id
   tags                  = local.common_tags
 }

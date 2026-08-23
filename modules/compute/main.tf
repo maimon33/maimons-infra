@@ -39,7 +39,8 @@ resource "aws_instance" "host" {
   }
 
   tags = merge(local.tags, {
-    Name = "${var.name_prefix}-host"
+    Name     = "${var.name_prefix}-host"
+    Services = var.services
   })
 
   volume_tags = merge(local.tags, {

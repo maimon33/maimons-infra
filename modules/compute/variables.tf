@@ -71,6 +71,12 @@ variable "root_volume_size" {
   default     = 30
 }
 
+variable "services" {
+  description = "Comma-separated list of services deployed to this instance (e.g., 'mosar,notes,web-stack')."
+  type        = string
+  default     = ""
+}
+
 variable "security_group_ids" {
   description = "Security group IDs assigned to the host."
   type        = list(string)
