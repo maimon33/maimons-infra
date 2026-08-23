@@ -139,38 +139,49 @@ jobs:
           echo "Command ID: $COMMAND_ID"
 
           # Wait for command completion
+          CMD_STATUS="Pending"
           for i in {1..90}; do
             CMD_STATUS=$(aws ssm get-command-invocations \
               --command-id "$COMMAND_ID" \
               --region eu-central-1 \
               --query 'CommandInvocations[0].Status' \
-              --output text 2>/dev/null)
+              --output text 2>/dev/null || echo "Pending")
 
-            if [ "$CMD_STATUS" = "Success" ] || [ "$CMD_STATUS" = "Failed" ]; then
+            if [ "$CMD_STATUS" != "Pending" ] && [ "$CMD_STATUS" != "InProgress" ]; then
               break
             fi
             printf "[%2d/90] Status: %s\r" "$i" "$CMD_STATUS"
             sleep 2
           done
 
+          echo ""
+          echo "Final status: $CMD_STATUS"
+
           # Get output
-          aws ssm get-command-invocations \
+          OUTPUT=$(aws ssm get-command-invocations \
             --command-id "$COMMAND_ID" \
             --region eu-central-1 \
-            --query 'CommandInvocations[0].[StandardOutputContent,StandardErrorContent,Status]' \
-            --output json | jq -r '.[] | select(length > 0)' | while read line; do
-              echo "$line"
-            done
+            --query 'CommandInvocations[0].StandardOutputContent' \
+            --output text 2>/dev/null || echo "")
 
-          # Check final status
-          FINAL_STATUS=$(aws ssm get-command-invocations \
+          STDERR=$(aws ssm get-command-invocations \
             --command-id "$COMMAND_ID" \
             --region eu-central-1 \
-            --query 'CommandInvocations[0].Status' \
-            --output text)
+            --query 'CommandInvocations[0].StandardErrorContent' \
+            --output text 2>/dev/null || echo "")
 
-          if [ "$FINAL_STATUS" != "Success" ]; then
-            echo "ERROR: Deployment failed with status: $FINAL_STATUS" >&2
+          if [ -n "$OUTPUT" ]; then
+            echo "=== Output ==="
+            echo "$OUTPUT"
+          fi
+
+          if [ -n "$STDERR" ]; then
+            echo "=== Errors ==="
+            echo "$STDERR" >&2
+          fi
+
+          if [ "$CMD_STATUS" != "Success" ]; then
+            echo "ERROR: Deployment failed with status: $CMD_STATUS" >&2
             exit 1
           fi
           echo "✓ Deployment successful"
