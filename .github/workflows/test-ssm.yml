@@ -90,10 +90,11 @@ jobs:
         run: |
           echo "=== Polling command status ==="
           for i in {1..30}; do
-            STATUS=$(aws ssm get-command-invocations \
+            STATUS=$(aws ssm get-command-invocation \
               --command-id $CMD_ID \
+              --instance-id $INSTANCE_ID \
               --region eu-central-1 \
-              --query 'CommandInvocations[0].Status' \
+              --query 'Status' \
               --output text 2>/dev/null || echo "Pending")
 
             printf "[%2d/30] Status: %s\n" "$i" "$STATUS"
@@ -110,10 +111,11 @@ jobs:
           CMD_ID: ${{ steps.test-cmd.outputs.cmd_id }}
         run: |
           echo "=== Command Output ==="
-          aws ssm get-command-invocations \
+          aws ssm get-command-invocation \
             --command-id $CMD_ID \
+            --instance-id $INSTANCE_ID \
             --region eu-central-1 \
-            --query 'CommandInvocations[0].[Status,StandardOutputContent,StandardErrorContent]' \
+            --query '[Status,StandardOutputContent,StandardErrorContent]' \
             --output text
 
       - name: Test service tag filtering
@@ -135,3 +137,19 @@ jobs:
           else
             echo "✗ No instances found with service $SERVICE_NAME"
           fi
+
+      - name: Summary
+        env:
+          CMD_ID: ${{ steps.test-cmd.outputs.cmd_id }}
+        run: |
+          echo ""
+          echo "=== SUMMARY ==="
+          echo "If Status is Pending: SSM agent not running on instance"
+          echo ""
+          echo "To fix, SSH into instance and run:"
+          echo "  sudo apt-get update"
+          echo "  sudo apt-get install -y amazon-ssm-agent"
+          echo "  sudo systemctl start amazon-ssm-agent"
+          echo "  sudo systemctl enable amazon-ssm-agent"
+          echo ""
+          echo "Then re-run this workflow."
