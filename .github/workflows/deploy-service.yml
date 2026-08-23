@@ -70,6 +70,15 @@ jobs:
       health_check_result: ${{ steps.finalize.outputs.health_check_result }}
 
     steps:
+      - name: Determine deployment mode
+        id: mode
+        run: |
+          if [ -n "${{ github.event.inputs.service_name }}" ]; then
+            echo "mode=simple" >> $GITHUB_OUTPUT
+          else
+            echo "mode=full" >> $GITHUB_OUTPUT
+          fi
+
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -78,10 +87,10 @@ jobs:
           aws-region: eu-central-1
 
       - name: Deploy via S3 script (simple mode)
-        if: ${{ github.event.inputs.service_name != null && github.event.inputs.image_tag != null && inputs.docker_compose_path == null }}
+        if: ${{ steps.mode.outputs.mode == 'simple' }}
         env:
-          SERVICE_NAME: ${{ github.event.inputs.service_name || inputs.service_name }}
-          IMAGE_TAG: ${{ github.event.inputs.image_tag || inputs.image_tag }}
+          SERVICE_NAME: ${{ github.event.inputs.service_name }}
+          IMAGE_TAG: ${{ github.event.inputs.image_tag }}
         run: |
           echo "Deploying $SERVICE_NAME with image tag $IMAGE_TAG via S3 script..."
 
@@ -97,16 +106,16 @@ jobs:
           echo "Deploy script executed on instance with tag Service=$SERVICE_NAME"
 
       - name: Checkout service repository
-        if: ${{ inputs.docker_compose_path != null }}
+        if: ${{ steps.mode.outputs.mode == 'full' }}
         uses: actions/checkout@v4
 
       - name: Login to Amazon ECR
-        if: ${{ inputs.docker_compose_path != null }}
+        if: ${{ steps.mode.outputs.mode == 'full' }}
         id: login-ecr
         uses: aws-actions/amazon-ecr-login@v2
 
       - name: Validate port is in allowed range
-        if: ${{ inputs.docker_compose_path != null }}
+        if: ${{ steps.mode.outputs.mode == 'full' }}
         run: |
           PORT=${{ inputs.port }}
           if [[ ! $PORT =~ ^[0-9]+$ ]] || [ $PORT -lt 3000 ] || [ $PORT -gt 4999 ]; then
