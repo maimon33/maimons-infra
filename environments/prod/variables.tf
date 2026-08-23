@@ -38,7 +38,13 @@ variable "cloudflare_api_token" {
 }
 
 variable "cloudflare_zone_id" {
-  description = "Cloudflare zone identifier."
+  description = "Cloudflare zone identifier for maimons.dev."
+  type        = string
+  sensitive   = true
+}
+
+variable "cloudflare_org_zone_id" {
+  description = "Cloudflare zone identifier for maimons.org."
   type        = string
   sensitive   = true
 }

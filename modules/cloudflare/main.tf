@@ -75,6 +75,9 @@ resource "cloudflare_zero_trust_access_application" "site" {
 }
 
 # Path-based Access applications (when access_paths is defined)
+# NOTE: Access apps already exist in Cloudflare and are managed separately
+# Disabled to avoid conflicts with existing applications
+/*
 resource "cloudflare_zero_trust_access_application" "site_path" {
   for_each = merge([
     for site_key, site in var.sites : {
@@ -112,6 +115,7 @@ resource "cloudflare_zero_trust_access_application" "site_path" {
     )
   }]
 }
+*/
 
 resource "cloudflare_ruleset" "api_cache_bypass" {
   count = var.manage_cache_rules ? 1 : 0

@@ -104,7 +104,7 @@ resource "aws_ecr_repository" "service" {
     scan_on_push = true
   }
 
-  image_tag_mutability = "IMMUTABLE"
+  image_tag_mutability = "MUTABLE"
   name                 = each.value
 
   tags = local.tags
