@@ -245,7 +245,7 @@ jobs:
           RESULT=$(aws ssm send-command \
             --instance-ids "${EC2_INSTANCE_ID}" \
             --document-name "AWS-RunShellScript" \
-            --parameters 'commands=["set -euo pipefail; WORK_DIR=$(mktemp -d); trap '\''rm -rf $WORK_DIR'\'' EXIT; cd $WORK_DIR; aws s3 sync '"${S3_PATH}"' . && chmod +x deploy.sh && ./deploy.sh '"${INSTALL_PATH}"'"]' \
+            --parameters 'commands=["WORK_DIR=$(mktemp -d) && trap '\''rm -rf $WORK_DIR'\'' EXIT && cd $WORK_DIR && aws s3 sync '"${S3_PATH}"' . && chmod +x deploy.sh && ./deploy.sh '"${INSTALL_PATH}"'"]' \
             --region eu-central-1 \
             --output json)
 
