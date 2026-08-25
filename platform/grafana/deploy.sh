@@ -46,7 +46,7 @@ cd "${INSTALL_PATH}/grafana"
 
 # Stop and remove existing Grafana stack if running
 echo "[$(date '+%Y-%m-%d %H:%M:%S')] Stopping existing Grafana stack..."
-docker-compose -f compose.yaml down --remove-orphans 2>/dev/null || true
+docker compose -f compose.yaml down --remove-orphans 2>/dev/null || true
 sleep 2
 
 # Set environment variables with defaults
@@ -58,7 +58,7 @@ export GF_ANALYTICS_REPORTING_ENABLED="false"
 
 # Start new Grafana stack
 echo "[$(date '+%Y-%m-%d %H:%M:%S')] Starting Grafana + Prometheus stack..."
-docker-compose -f compose.yaml up -d
+docker compose -f compose.yaml up -d
 
 # Wait for containers to start
 echo "[$(date '+%Y-%m-%d %H:%M:%S')] Waiting for containers to be ready..."
@@ -80,7 +80,7 @@ done
 
 if [ $ATTEMPT -eq $MAX_ATTEMPTS ]; then
   echo "[$(date '+%Y-%m-%d %H:%M:%S')] ERROR: Prometheus failed to become healthy" >&2
-  docker-compose -f compose.yaml logs prometheus
+  docker compose -f compose.yaml logs prometheus
   exit 1
 fi
 
@@ -99,7 +99,7 @@ done
 
 if [ $ATTEMPT -eq $MAX_ATTEMPTS ]; then
   echo "[$(date '+%Y-%m-%d %H:%M:%S')] ERROR: Grafana failed to become healthy" >&2
-  docker-compose -f compose.yaml logs grafana
+  docker compose -f compose.yaml logs grafana
   exit 1
 fi
 
@@ -114,7 +114,7 @@ fi
 
 # Show container status
 echo "[$(date '+%Y-%m-%d %H:%M:%S')] Final container status:"
-docker-compose -f compose.yaml ps
+docker compose -f compose.yaml ps
 
 echo "[$(date '+%Y-%m-%d %H:%M:%S')] ✓ Grafana + Prometheus deployment complete!"
 echo ""
