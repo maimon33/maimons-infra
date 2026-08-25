@@ -29,34 +29,34 @@ on:
         required: false
         type: string
       terraform_path:
-        description: Path to Cloudflare route Terraform directory
-        required: true
+        description: 'Path to Cloudflare route Terraform directory (required for ECR mode)'
+        required: false
         type: string
       port:
-        description: Primary exposed service port (3000-4999)
-        required: true
+        description: 'Primary exposed service port (3000-4999, required for ECR mode)'
+        required: false
         type: string
       health_check_url:
-        description: Health check endpoint URL (e.g., http://localhost:3010/api/health)
-        required: true
+        description: 'Health check endpoint URL (required for ECR mode)'
+        required: false
         type: string
       health_check_timeout:
-        description: Health check timeout in seconds
-        required: true
+        description: 'Health check timeout in seconds (required for ECR mode)'
+        required: false
         type: number
     secrets:
       AWS_ACCESS_KEY_ID:
-        description: AWS access key ID for maimons-infra user
-        required: true
+        description: 'AWS access key ID (for manual workflow_dispatch only)'
+        required: false
       AWS_SECRET_ACCESS_KEY:
-        description: AWS secret access key for maimons-infra user
-        required: true
+        description: 'AWS secret access key (for manual workflow_dispatch only)'
+        required: false
       EC2_INSTANCE_ID:
         description: EC2 instance ID for service deployment
         required: true
       CLOUDFLARE_API_TOKEN:
-        description: Cloudflare API token for Terraform
-        required: true
+        description: 'Cloudflare API token for Terraform (required for ECR mode)'
+        required: false
     outputs:
       deployment_status:
         description: Deployment result (success or failed)
