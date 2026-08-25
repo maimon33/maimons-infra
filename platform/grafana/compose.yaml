@@ -103,6 +103,7 @@ services:
     pids_limit: 50
     read_only: true
     tmpfs:
+      - /tmp:size=8m,mode=1777
       - /run:size=8m,mode=0755
       - /var/lib/haproxy:size=8m,mode=0755
     security_opt:
