@@ -24,6 +24,10 @@ on:
         description: Service container name prefix
         required: true
         type: string
+      s3_path:
+        description: 'S3 path for S3-only deployment (e.g., s3://bucket/monitoring/)'
+        required: false
+        type: string
       docker_compose_path:
         description: 'Path to docker-compose.yml (null = S3-only deployment, "path/file" = ECR deployment)'
         required: false
@@ -84,15 +88,15 @@ jobs:
         id: mode
         run: |
           # Mode detection:
-          # - workflow_dispatch with inputs → simple (S3-only)
+          # - workflow_dispatch with inputs → simple (manual S3-only)
+          # - workflow_call with s3_path → s3-only (generic S3 deployment)
           # - workflow_call with docker_compose_path → full (ECR + repo)
-          # - workflow_call without docker_compose_path → s3-only (S3 deployment)
 
           if [ -n "${{ github.event.inputs.service_name }}" ]; then
             echo "Detected: workflow_dispatch (manual trigger)"
             echo "mode=simple" >> $GITHUB_OUTPUT
-          elif [ -z "${{ inputs.docker_compose_path }}" ]; then
-            echo "Detected: workflow_call without docker_compose_path (S3-only)"
+          elif [ -n "${{ inputs.s3_path }}" ]; then
+            echo "Detected: workflow_call with s3_path (S3-only)"
             echo "mode=s3-only" >> $GITHUB_OUTPUT
           else
             echo "Detected: workflow_call with docker_compose_path (ECR + repo)"
@@ -217,27 +221,31 @@ jobs:
         if: ${{ steps.mode.outputs.mode == 's3-only' }}
         env:
           SERVICE_NAME: ${{ inputs.service_name }}
+          S3_PATH: ${{ inputs.s3_path }}
           EC2_INSTANCE_ID: ${{ secrets.EC2_INSTANCE_ID }}
         run: |
           set -euo pipefail
-          echo "Deploying $SERVICE_NAME from S3 (no ECR build)..."
+          echo "Deploying $SERVICE_NAME from S3..."
 
-          # Find EC2 instance (use provided ID or discover by service tag)
           if [[ ! "${EC2_INSTANCE_ID}" =~ ^i-[0-9a-f]+$ ]]; then
             echo "ERROR: Invalid EC2 instance ID" >&2
             exit 1
           fi
 
+          INSTALL_PATH="/opt/platform/${SERVICE_NAME}"
+
           echo ""
-          echo "=== Preparing S3-only deployment ==="
-          echo "Instance: ${EC2_INSTANCE_ID}"
+          echo "=== S3-only Deployment ==="
           echo "Service: ${SERVICE_NAME}"
+          echo "S3 Path: ${S3_PATH}"
+          echo "Install Path: ${INSTALL_PATH}"
+          echo "Instance: ${EC2_INSTANCE_ID}"
 
           # SSM command: download from S3 and execute deploy script
           RESULT=$(aws ssm send-command \
             --instance-ids "${EC2_INSTANCE_ID}" \
             --document-name "AWS-RunShellScript" \
-            --parameters 'commands=["cd /tmp && rm -rf deploy-'"${SERVICE_NAME}"' && mkdir -p deploy-'"${SERVICE_NAME}"' && cd deploy-'"${SERVICE_NAME}"' && aws s3 cp s3://maimons-infra/'"${SERVICE_NAME}"'/deploy.sh . && aws s3 cp s3://maimons-infra/'"${SERVICE_NAME}"'/compose.yaml . && aws s3 sync s3://maimons-infra/'"${SERVICE_NAME}"'/provisioning/ ./provisioning/ 2>/dev/null || true && aws s3 sync s3://maimons-infra/'"${SERVICE_NAME}"'/ . --exclude deploy.sh --exclude compose.yaml --exclude \"provisioning/*\" 2>/dev/null || true && chmod +x deploy.sh && ./deploy.sh"]' \
+            --parameters 'commands=["set -euo pipefail; WORK_DIR=$(mktemp -d); trap '\''rm -rf $WORK_DIR'\'' EXIT; cd $WORK_DIR; aws s3 sync '"${S3_PATH}"' . && chmod +x deploy.sh && ./deploy.sh '"${INSTALL_PATH}"'"]' \
             --region eu-central-1 \
             --output json)
 

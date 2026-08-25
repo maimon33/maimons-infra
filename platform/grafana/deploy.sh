@@ -2,18 +2,19 @@
 set -euo pipefail
 
 # Deploy Grafana + Prometheus monitoring stack
-# Usage: deploy.sh
+# Usage: deploy.sh [install_path]
+# Example: deploy.sh /opt/platform/monitoring
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+INSTALL_PATH="${1:-.}"
 COMPOSE_FILE="${SCRIPT_DIR}/compose.yaml"
 PROMETHEUS_CONFIG="${SCRIPT_DIR}/prometheus.yml"
 GRAFANA_PROVISIONING="${SCRIPT_DIR}/provisioning"
-MONITORING_DIR="/opt/platform"
 
 echo "[$(date '+%Y-%m-%d %H:%M:%S')] Starting Grafana + Prometheus deployment..."
 
 # Ensure monitoring directory exists
-install -d -m 0755 "${MONITORING_DIR}"
+install -d -m 0755 "${INSTALL_PATH}"
 
 # Ensure network exists
 if ! docker network inspect platform-app-egress >/dev/null 2>&1; then
@@ -23,15 +24,15 @@ fi
 
 # Copy files to persistent location
 echo "[$(date '+%Y-%m-%d %H:%M:%S')] Installing Grafana configuration..."
-install -d -m 0755 "${MONITORING_DIR}/grafana"
-cp "${COMPOSE_FILE}" "${MONITORING_DIR}/grafana/compose.yaml"
-cp "${PROMETHEUS_CONFIG}" "${MONITORING_DIR}/grafana/prometheus.yml"
-cp -r "${GRAFANA_PROVISIONING}" "${MONITORING_DIR}/grafana/" || true
+install -d -m 0755 "${INSTALL_PATH}/grafana"
+cp "${COMPOSE_FILE}" "${INSTALL_PATH}/grafana/compose.yaml"
+cp "${PROMETHEUS_CONFIG}" "${INSTALL_PATH}/grafana/prometheus.yml"
+cp -r "${GRAFANA_PROVISIONING}" "${INSTALL_PATH}/grafana/" || true
 
 # Set proper permissions
-chmod 0644 "${MONITORING_DIR}/grafana/compose.yaml"
-chmod 0644 "${MONITORING_DIR}/grafana/prometheus.yml"
-find "${MONITORING_DIR}/grafana/provisioning" -type f -exec chmod 0644 {} \;
+chmod 0644 "${INSTALL_PATH}/grafana/compose.yaml"
+chmod 0644 "${INSTALL_PATH}/grafana/prometheus.yml"
+find "${INSTALL_PATH}/grafana/provisioning" -type f -exec chmod 0644 {} \;
 
 # Stop old monitoring container if it exists
 if docker ps --format "table {{.Names}}" | grep -q "^platform-monitoring$"; then
@@ -41,7 +42,7 @@ if docker ps --format "table {{.Names}}" | grep -q "^platform-monitoring$"; then
 fi
 
 # Change to the monitoring directory
-cd "${MONITORING_DIR}/grafana"
+cd "${INSTALL_PATH}/grafana"
 
 # Stop and remove existing Grafana stack if running
 echo "[$(date '+%Y-%m-%d %H:%M:%S')] Stopping existing Grafana stack..."

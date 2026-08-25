@@ -20,10 +20,11 @@ permissions:
 env:
   AWS_REGION: eu-central-1
   S3_BUCKET: maimons-infra
+  SERVICE_NAME: monitoring
 
 jobs:
   upload:
-    name: Upload to S3
+    name: Upload artifacts to S3
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -38,23 +39,19 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
           audience: sts.amazonaws.com
 
-      - name: Upload Grafana artifacts to S3
+      - name: Upload to S3
         run: |
           set -euo pipefail
-          echo "Uploading Grafana deployment artifacts to S3..."
-
-          aws s3 cp compose.yaml s3://${S3_BUCKET}/monitoring/compose.yaml
-          aws s3 cp deploy.sh s3://${S3_BUCKET}/monitoring/deploy.sh
-          aws s3 cp prometheus.yml s3://${S3_BUCKET}/monitoring/prometheus.yml
-          aws s3 sync provisioning/ s3://${S3_BUCKET}/monitoring/provisioning/ --delete
-
-          echo "✓ Artifacts uploaded successfully"
+          echo "Uploading ${{ env.SERVICE_NAME }} artifacts to S3..."
+          aws s3 sync . s3://${S3_BUCKET}/${{ env.SERVICE_NAME }}/ --delete --exclude '.git*' --exclude '.env*'
+          echo "✓ Uploaded to s3://${S3_BUCKET}/${{ env.SERVICE_NAME }}/"
 
   deploy:
-    name: Deploy Grafana + Prometheus
+    name: Deploy via Infrastructure Workflow
     needs: upload
     uses: ./.github/workflows/deploy-service.yml
     with:
       service_name: monitoring
+      s3_path: s3://maimons-infra/monitoring/
     secrets:
       EC2_INSTANCE_ID: ${{ secrets.EC2_INSTANCE_ID }}
