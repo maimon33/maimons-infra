@@ -6,7 +6,7 @@ on:
       - main
     paths:
       - .github/workflows/deploy-monitoring.yml
-      - platform/monitoring/**
+      - platform/grafana/**
   workflow_dispatch:
 
 concurrency:
@@ -18,17 +18,17 @@ permissions:
 
 env:
   AWS_REGION: eu-central-1
-  ECR_REPOSITORY: monitoring
   AWS_ACCOUNT_ID: "236565801201"
+  S3_BUCKET: maimons-infra
 
 jobs:
   deploy:
-    name: Build and deploy
+    name: Deploy Grafana + Prometheus
     runs-on: ubuntu-latest
 
     defaults:
       run:
-        working-directory: platform/monitoring
+        working-directory: platform/grafana
 
     steps:
       - name: Check out infrastructure repository
@@ -41,25 +41,21 @@ jobs:
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: ${{ env.AWS_REGION }}
 
-      - name: Log in to Amazon ECR
-        id: ecr
-        uses: aws-actions/amazon-ecr-login@v2
-
-      - name: Build and push immutable image
-        id: image
-        env:
-          ECR_REGISTRY: ${{ steps.ecr.outputs.registry }}
+      - name: Upload deployment files to S3
         run: |
           set -euo pipefail
-          image_uri="${ECR_REGISTRY}/${ECR_REPOSITORY}:${GITHUB_SHA}"
-          docker build --tag "${image_uri}" app
-          docker push "${image_uri}"
-          echo "uri=${image_uri}" >>"${GITHUB_OUTPUT}"
+          echo "Uploading Grafana deployment files to S3..."
+
+          aws s3 cp compose.yaml s3://${S3_BUCKET}/monitoring/compose.yaml
+          aws s3 cp deploy.sh s3://${S3_BUCKET}/monitoring/deploy.sh
+          aws s3 sync provisioning/ s3://${S3_BUCKET}/monitoring/provisioning/ --delete
+          aws s3 cp prometheus.yml s3://${S3_BUCKET}/monitoring/prometheus.yml
+
+          echo "Files uploaded successfully"
 
       - name: Deploy through Systems Manager
         env:
           EC2_INSTANCE_ID: ${{ secrets.EC2_INSTANCE_ID }}
-          IMAGE_URI: ${{ steps.image.outputs.uri }}
         run: |
           set -euo pipefail
 
@@ -68,36 +64,75 @@ jobs:
             exit 1
           fi
 
-          compose_payload="$(base64 --wrap=0 compose.yaml)"
-          deploy_payload="$(base64 --wrap=0 deploy.sh)"
+          echo "[$(date '+%Y-%m-%d %H:%M:%S')] Deploying Grafana + Prometheus stack..."
 
-          remote_command="install -d -m 0755 /opt/platform && printf '%s' '${compose_payload}' | base64 -d > /opt/platform/compose.yaml && printf '%s' '${deploy_payload}' | base64 -d > /opt/platform/deploy-monitoring.sh && chmod 0700 /opt/platform/deploy-monitoring.sh && AWS_REGION='${AWS_REGION}' /opt/platform/deploy-monitoring.sh '${IMAGE_URI}'"
+          remote_command="
+            set -euo pipefail
+            WORK_DIR=\$(mktemp -d)
+            trap 'rm -rf \"\$WORK_DIR\"' EXIT
 
-          parameters_file="${RUNNER_TEMP}/monitoring-ssm-parameters.json"
-          jq -n --arg command "${remote_command}" '{commands: [$command]}' >"${parameters_file}"
+            cd \"\$WORK_DIR\"
 
-          command_id="$(aws ssm send-command \
-            --instance-ids "${EC2_INSTANCE_ID}" \
-            --document-name AWS-RunShellScript \
-            --parameters "file://${parameters_file}" \
-            --query Command.CommandId \
-            --output text)"
+            # Download deployment files from S3
+            aws s3 cp s3://${S3_BUCKET}/monitoring/compose.yaml .
+            aws s3 cp s3://${S3_BUCKET}/monitoring/deploy.sh .
+            aws s3 sync s3://${S3_BUCKET}/monitoring/provisioning/ ./provisioning/
+            aws s3 cp s3://${S3_BUCKET}/monitoring/prometheus.yml .
 
-          echo "SSM command: ${command_id}"
-          aws ssm wait command-executed \
-            --command-id "${command_id}" \
-            --instance-id "${EC2_INSTANCE_ID}" || true
+            chmod 0700 ./deploy.sh
 
-          invocation="$(aws ssm get-command-invocation \
-            --command-id "${command_id}" \
-            --instance-id "${EC2_INSTANCE_ID}" \
-            --output json)"
+            # Execute deployment
+            ./deploy.sh
+          "
 
-          jq -r '.StandardOutputContent' <<<"${invocation}"
-          jq -r '.StandardErrorContent' <<<"${invocation}" >&2
+          parameters_file=\"${RUNNER_TEMP}/monitoring-ssm-parameters.json\"
+          jq -n --arg command \"${remote_command}\" '{commands: [\$command]}' >\"${parameters_file}\"
 
-          status="$(jq -r '.Status' <<<"${invocation}")"
-          if [[ "${status}" != "Success" ]]; then
-            echo "Monitoring deployment failed with SSM status: ${status}" >&2
+          command_id=\"\$(aws ssm send-command \\
+            --instance-ids \"${EC2_INSTANCE_ID}\" \\
+            --document-name AWS-RunShellScript \\
+            --parameters \"file://${parameters_file}\" \\
+            --query Command.CommandId \\
+            --output text)\"
+
+          echo \"SSM command: \${command_id}\"
+
+          # Wait for command execution
+          for i in {1..180}; do
+            status=\$(aws ssm get-command-invocation \\
+              --command-id \"\${command_id}\" \\
+              --instance-id \"${EC2_INSTANCE_ID}\" \\
+              --query 'Status' \\
+              --output text 2>/dev/null || echo \"Pending\")
+
+            if [ \"\${status}\" != \"Pending\" ] && [ \"\${status}\" != \"InProgress\" ]; then
+              break
+            fi
+
+            printf \"[%3d/180] Status: %s\\r\" \"\$i\" \"\${status}\"
+            sleep 2
+          done
+
+          echo \"\"
+          echo \"Final status: \${status}\"
+
+          # Get output and errors
+          invocation=\$(aws ssm get-command-invocation \\
+            --command-id \"\${command_id}\" \\
+            --instance-id \"${EC2_INSTANCE_ID}\" \\
+            --output json)
+
+          echo \"\$(jq -r '.StandardOutputContent' <<<\"\${invocation}\")\"
+
+          stderr=\$(jq -r '.StandardErrorContent' <<<\"\${invocation}\")
+          if [ -n \"\${stderr}\" ]; then
+            echo \"\${stderr}\" >&2
+          fi
+
+          final_status=\$(jq -r '.Status' <<<\"\${invocation}\")
+          if [[ \"\${final_status}\" != \"Success\" ]]; then
+            echo \"Monitoring deployment failed with SSM status: \${final_status}\" >&2
             exit 1
           fi
+
+          echo \"✓ Deployment successful\"
