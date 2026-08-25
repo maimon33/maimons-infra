@@ -1,5 +1,14 @@
 name: Deploy Service
 
+# Reusable deployment workflow that auto-detects deployment mode based on inputs:
+#
+# - S3-only mode:   docker_compose_path = null (service deployed from S3 artifacts)
+# - ECR mode:       docker_compose_path = "path/to/compose.yml" (build image, deploy from repo)
+#
+# Examples:
+#   S3-only:  deploy-monitoring.yml → calls with service_name="monitoring" (no docker_compose_path)
+#   ECR:      deploys mosar → calls with service_name="mosar", docker_compose_path="docker-compose.yml"
+
 on:
   workflow_dispatch:
     inputs:
@@ -16,8 +25,8 @@ on:
         required: true
         type: string
       docker_compose_path:
-        description: Path to docker-compose.yml file
-        required: true
+        description: 'Path to docker-compose.yml (null = S3-only deployment, "path/file" = ECR deployment)'
+        required: false
         type: string
       terraform_path:
         description: Path to Cloudflare route Terraform directory
@@ -74,9 +83,19 @@ jobs:
       - name: Determine deployment mode
         id: mode
         run: |
+          # Mode detection:
+          # - workflow_dispatch with inputs → simple (S3-only)
+          # - workflow_call with docker_compose_path → full (ECR + repo)
+          # - workflow_call without docker_compose_path → s3-only (S3 deployment)
+
           if [ -n "${{ github.event.inputs.service_name }}" ]; then
+            echo "Detected: workflow_dispatch (manual trigger)"
             echo "mode=simple" >> $GITHUB_OUTPUT
+          elif [ -z "${{ inputs.docker_compose_path }}" ]; then
+            echo "Detected: workflow_call without docker_compose_path (S3-only)"
+            echo "mode=s3-only" >> $GITHUB_OUTPUT
           else
+            echo "Detected: workflow_call with docker_compose_path (ECR + repo)"
             echo "mode=full" >> $GITHUB_OUTPUT
           fi
 
@@ -193,6 +212,89 @@ jobs:
             exit 1
           fi
           echo "✓ Deployment successful"
+
+      - name: Deploy S3-only service
+        if: ${{ steps.mode.outputs.mode == 's3-only' }}
+        env:
+          SERVICE_NAME: ${{ inputs.service_name }}
+          EC2_INSTANCE_ID: ${{ secrets.EC2_INSTANCE_ID }}
+        run: |
+          set -euo pipefail
+          echo "Deploying $SERVICE_NAME from S3 (no ECR build)..."
+
+          # Find EC2 instance (use provided ID or discover by service tag)
+          if [[ ! "${EC2_INSTANCE_ID}" =~ ^i-[0-9a-f]+$ ]]; then
+            echo "ERROR: Invalid EC2 instance ID" >&2
+            exit 1
+          fi
+
+          echo ""
+          echo "=== Preparing S3-only deployment ==="
+          echo "Instance: ${EC2_INSTANCE_ID}"
+          echo "Service: ${SERVICE_NAME}"
+
+          # SSM command: download from S3 and execute deploy script
+          RESULT=$(aws ssm send-command \
+            --instance-ids "${EC2_INSTANCE_ID}" \
+            --document-name "AWS-RunShellScript" \
+            --parameters 'commands=["cd /tmp && mkdir -p deploy-'"${SERVICE_NAME}"' && cd deploy-'"${SERVICE_NAME}"' && aws s3 cp s3://maimons-infra/'"${SERVICE_NAME}"'/deploy.sh . && aws s3 cp s3://maimons-infra/'"${SERVICE_NAME}"'/compose.yaml . && aws s3 sync s3://maimons-infra/'"${SERVICE_NAME}"'/provisioning/ ./provisioning/ 2>/dev/null || true && chmod +x deploy.sh && ./deploy.sh"]' \
+            --region eu-central-1 \
+            --output json)
+
+          COMMAND_ID=$(echo "$RESULT" | jq -r '.Command.CommandId')
+          echo "Command ID: $COMMAND_ID"
+          echo ""
+
+          # Wait for command completion
+          CMD_STATUS="Pending"
+          for i in {1..150}; do
+            CMD_STATUS=$(aws ssm get-command-invocation \
+              --command-id "$COMMAND_ID" \
+              --instance-id "${EC2_INSTANCE_ID}" \
+              --region eu-central-1 \
+              --query 'Status' \
+              --output text 2>/dev/null || echo "Pending")
+
+            if [ "$CMD_STATUS" != "Pending" ] && [ "$CMD_STATUS" != "InProgress" ]; then
+              break
+            fi
+            printf "[%3d/150] Status: %s\r" "$i" "$CMD_STATUS"
+            sleep 2
+          done
+
+          echo ""
+          echo "Final status: $CMD_STATUS"
+
+          # Get output
+          OUTPUT=$(aws ssm get-command-invocation \
+            --command-id "$COMMAND_ID" \
+            --instance-id "${EC2_INSTANCE_ID}" \
+            --region eu-central-1 \
+            --query 'StandardOutputContent' \
+            --output text 2>/dev/null || echo "")
+
+          STDERR=$(aws ssm get-command-invocation \
+            --command-id "$COMMAND_ID" \
+            --instance-id "${EC2_INSTANCE_ID}" \
+            --region eu-central-1 \
+            --query 'StandardErrorContent' \
+            --output text 2>/dev/null || echo "")
+
+          if [ -n "$OUTPUT" ]; then
+            echo "=== Output ==="
+            echo "$OUTPUT"
+          fi
+
+          if [ -n "$STDERR" ]; then
+            echo "=== Errors ==="
+            echo "$STDERR" >&2
+          fi
+
+          if [ "$CMD_STATUS" != "Success" ]; then
+            echo "ERROR: S3-only deployment failed with status: $CMD_STATUS" >&2
+            exit 1
+          fi
+          echo "✓ S3-only deployment successful"
 
       - name: Checkout service repository
         if: ${{ steps.mode.outputs.mode == 'full' }}
