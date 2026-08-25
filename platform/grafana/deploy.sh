@@ -118,6 +118,6 @@ docker compose -f compose.yaml ps
 
 echo "[$(date '+%Y-%m-%d %H:%M:%S')] ✓ Grafana + Prometheus deployment complete!"
 echo ""
-echo "Access Grafana at: http://localhost:3001"
+echo "Access Grafana at: http://localhost:3005"
 echo "Access Prometheus at: http://localhost:9090"
 echo ""
