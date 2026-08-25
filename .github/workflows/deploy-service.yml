@@ -237,7 +237,7 @@ jobs:
           RESULT=$(aws ssm send-command \
             --instance-ids "${EC2_INSTANCE_ID}" \
             --document-name "AWS-RunShellScript" \
-            --parameters 'commands=["set -euo pipefail; cd /tmp; rm -rf deploy-'"${SERVICE_NAME}"'; mkdir -p deploy-'"${SERVICE_NAME}"'; cd deploy-'"${SERVICE_NAME}"'; aws s3 cp s3://maimons-infra/'"${SERVICE_NAME}"'/deploy.sh .; aws s3 cp s3://maimons-infra/'"${SERVICE_NAME}"'/compose.yaml .; aws s3 sync s3://maimons-infra/'"${SERVICE_NAME}"'/provisioning/ ./provisioning/ || true; aws s3 sync s3://maimons-infra/'"${SERVICE_NAME}"'/ . --exclude deploy.sh --exclude compose.yaml --exclude \"provisioning/*\" || true; chmod +x deploy.sh; ./deploy.sh"]' \
+            --parameters 'commands=["cd /tmp && rm -rf deploy-'"${SERVICE_NAME}"' && mkdir -p deploy-'"${SERVICE_NAME}"' && cd deploy-'"${SERVICE_NAME}"' && aws s3 cp s3://maimons-infra/'"${SERVICE_NAME}"'/deploy.sh . && aws s3 cp s3://maimons-infra/'"${SERVICE_NAME}"'/compose.yaml . && aws s3 sync s3://maimons-infra/'"${SERVICE_NAME}"'/provisioning/ ./provisioning/ 2>/dev/null || true && aws s3 sync s3://maimons-infra/'"${SERVICE_NAME}"'/ . --exclude deploy.sh --exclude compose.yaml --exclude \"provisioning/*\" 2>/dev/null || true && chmod +x deploy.sh && ./deploy.sh"]' \
             --region eu-central-1 \
             --output json)
 
