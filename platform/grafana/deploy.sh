@@ -16,10 +16,15 @@ echo "[$(date '+%Y-%m-%d %H:%M:%S')] Starting Grafana + Prometheus deployment...
 # Ensure monitoring directory exists
 install -d -m 0755 "${INSTALL_PATH}"
 
-# Ensure network exists
+# Ensure networks exist
 if ! docker network inspect platform-app-egress >/dev/null 2>&1; then
   echo "[$(date '+%Y-%m-%d %H:%M:%S')] Creating platform-app-egress network..."
   docker network create platform-app-egress --driver bridge
+fi
+
+if ! docker network inspect platform-monitoring >/dev/null 2>&1; then
+  echo "[$(date '+%Y-%m-%d %H:%M:%S')] Creating platform-monitoring network..."
+  docker network create platform-monitoring --internal --driver bridge
 fi
 
 # Copy files to persistent location
