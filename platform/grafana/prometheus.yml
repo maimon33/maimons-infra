@@ -29,3 +29,10 @@ scrape_configs:
       - source_labels: [__address__]
         target_label: instance
         replacement: docker-proxy
+
+  - job_name: cadvisor
+    static_configs:
+      - targets:
+          - cadvisor:8080
+    metrics_path: /metrics
+    scrape_interval: 30s
