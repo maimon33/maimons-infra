@@ -74,7 +74,7 @@ echo "[$(date '+%Y-%m-%d %H:%M:%S')] Checking Prometheus health..."
 MAX_ATTEMPTS=60
 ATTEMPT=0
 while [ $ATTEMPT -lt $MAX_ATTEMPTS ]; do
-  if curl -sf http://127.0.0.1:9090/-/healthy >/dev/null 2>&1; then
+  if docker exec platform-prometheus curl -sf http://localhost:9090/-/healthy >/dev/null 2>&1; then
     echo "[$(date '+%Y-%m-%d %H:%M:%S')] ✓ Prometheus is healthy"
     break
   fi
@@ -93,7 +93,7 @@ fi
 echo "[$(date '+%Y-%m-%d %H:%M:%S')] Checking Grafana health..."
 ATTEMPT=0
 while [ $ATTEMPT -lt $MAX_ATTEMPTS ]; do
-  if curl -sf http://127.0.0.1:3000/api/health >/dev/null 2>&1; then
+  if docker exec platform-grafana curl -sf http://localhost:3000/api/health >/dev/null 2>&1; then
     echo "[$(date '+%Y-%m-%d %H:%M:%S')] ✓ Grafana is healthy"
     break
   fi
