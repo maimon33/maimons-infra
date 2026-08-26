@@ -88,7 +88,7 @@ fi
 echo "[$(date '+%Y-%m-%d %H:%M:%S')] Checking Grafana health..."
 ATTEMPT=0
 while [ $ATTEMPT -lt $MAX_ATTEMPTS ]; do
-  if curl -sf http://127.0.0.1:3001/api/health >/dev/null 2>&1; then
+  if curl -sf http://127.0.0.1:3000/api/health >/dev/null 2>&1; then
     echo "[$(date '+%Y-%m-%d %H:%M:%S')] ✓ Grafana is healthy"
     break
   fi
@@ -118,6 +118,6 @@ docker compose -f compose.yaml ps
 
 echo "[$(date '+%Y-%m-%d %H:%M:%S')] ✓ Grafana + Prometheus deployment complete!"
 echo ""
-echo "Access Grafana at: http://localhost:3005"
+echo "Access Grafana at: http://localhost:3000"
 echo "Access Prometheus at: http://localhost:9090"
 echo ""

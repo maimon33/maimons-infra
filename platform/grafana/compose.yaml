@@ -57,7 +57,7 @@ services:
       GF_ANALYTICS_REPORTING_ENABLED: "false"
       TZ: UTC
     ports:
-      - "127.0.0.1:3005:3000"
+      - "127.0.0.1:3000:3000"
     volumes:
       - ./provisioning:/etc/grafana/provisioning:ro
       - grafana_data:/var/lib/grafana
