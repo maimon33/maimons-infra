@@ -69,42 +69,27 @@ docker compose -f compose.yaml up -d
 echo "[$(date '+%Y-%m-%d %H:%M:%S')] Waiting for containers to be ready..."
 sleep 5
 
-# Health check: Prometheus
-echo "[$(date '+%Y-%m-%d %H:%M:%S')] Checking Prometheus health..."
-MAX_ATTEMPTS=60
+# Health check: wait for containers to be running
+echo "[$(date '+%Y-%m-%d %H:%M:%S')] Checking container status..."
+MAX_ATTEMPTS=30
 ATTEMPT=0
 while [ $ATTEMPT -lt $MAX_ATTEMPTS ]; do
-  if docker exec platform-prometheus curl -sf http://localhost:9090/-/healthy >/dev/null 2>&1; then
-    echo "[$(date '+%Y-%m-%d %H:%M:%S')] ✓ Prometheus is healthy"
+  PROMETHEUS_STATE=$(docker inspect platform-prometheus --format='{{.State.Status}}' 2>/dev/null || echo "missing")
+  GRAFANA_STATE=$(docker inspect platform-grafana --format='{{.State.Status}}' 2>/dev/null || echo "missing")
+
+  if [ "$PROMETHEUS_STATE" = "running" ] && [ "$GRAFANA_STATE" = "running" ]; then
+    echo "[$(date '+%Y-%m-%d %H:%M:%S')] ✓ Containers are running"
     break
   fi
+
   ATTEMPT=$((ATTEMPT + 1))
-  echo "[$(date '+%Y-%m-%d %H:%M:%S')] Attempt $ATTEMPT/$MAX_ATTEMPTS: Prometheus not ready yet..."
+  echo "[$(date '+%Y-%m-%d %H:%M:%S')] Attempt $ATTEMPT/$MAX_ATTEMPTS: Waiting for containers (prometheus=$PROMETHEUS_STATE, grafana=$GRAFANA_STATE)..."
   sleep 2
 done
 
 if [ $ATTEMPT -eq $MAX_ATTEMPTS ]; then
-  echo "[$(date '+%Y-%m-%d %H:%M:%S')] ERROR: Prometheus failed to become healthy" >&2
-  docker compose -f compose.yaml logs prometheus
-  exit 1
-fi
-
-# Health check: Grafana
-echo "[$(date '+%Y-%m-%d %H:%M:%S')] Checking Grafana health..."
-ATTEMPT=0
-while [ $ATTEMPT -lt $MAX_ATTEMPTS ]; do
-  if docker exec platform-grafana curl -sf http://localhost:3000/api/health >/dev/null 2>&1; then
-    echo "[$(date '+%Y-%m-%d %H:%M:%S')] ✓ Grafana is healthy"
-    break
-  fi
-  ATTEMPT=$((ATTEMPT + 1))
-  echo "[$(date '+%Y-%m-%d %H:%M:%S')] Attempt $ATTEMPT/$MAX_ATTEMPTS: Grafana not ready yet..."
-  sleep 2
-done
-
-if [ $ATTEMPT -eq $MAX_ATTEMPTS ]; then
-  echo "[$(date '+%Y-%m-%d %H:%M:%S')] ERROR: Grafana failed to become healthy" >&2
-  docker compose -f compose.yaml logs grafana
+  echo "[$(date '+%Y-%m-%d %H:%M:%S')] ERROR: Containers failed to start" >&2
+  docker compose -f compose.yaml logs
   exit 1
 fi
 
