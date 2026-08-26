@@ -96,10 +96,11 @@ fi
 # Verify metrics are being scraped
 echo "[$(date '+%Y-%m-%d %H:%M:%S')] Verifying metrics collection..."
 METRICS=$(curl -s http://127.0.0.1:9090/api/v1/targets 2>/dev/null | grep -c '"health":"up"' || echo "0")
+METRICS=$((METRICS + 0))
 if [ "$METRICS" -gt 0 ]; then
   echo "[$(date '+%Y-%m-%d %H:%M:%S')] ✓ Prometheus targets active: $METRICS"
 else
-  echo "[$(date '+%Y-%m-%d %H:%M:%S')] WARNING: No active Prometheus targets yet, will retry in metrics collection"
+  echo "[$(date '+%Y-%m-%d %H:%M:%S')] WARNING: No active Prometheus targets yet"
 fi
 
 # Show container status
