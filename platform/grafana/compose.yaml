@@ -23,8 +23,8 @@ services:
       - prometheus_data:/prometheus
     networks:
       - monitoring
-    mem_limit: 256m
-    mem_reservation: 128m
+    mem_limit: 512m
+    mem_reservation: 256m
     pids_limit: 100
     read_only: true
     tmpfs:

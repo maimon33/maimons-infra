@@ -66,7 +66,7 @@ sleep 5
 
 # Health check: Prometheus
 echo "[$(date '+%Y-%m-%d %H:%M:%S')] Checking Prometheus health..."
-MAX_ATTEMPTS=30
+MAX_ATTEMPTS=60
 ATTEMPT=0
 while [ $ATTEMPT -lt $MAX_ATTEMPTS ]; do
   if curl -sf http://127.0.0.1:9090/-/healthy >/dev/null 2>&1; then
