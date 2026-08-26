@@ -66,8 +66,8 @@ services:
     networks:
       - app-egress
       - monitoring
-    mem_limit: 256m
-    mem_reservation: 128m
+    mem_limit: 512m
+    mem_reservation: 256m
     pids_limit: 100
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:3000/api/health"]
