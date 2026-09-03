@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+# Detailed health check of critical infrastructure services
+set -euo pipefail
+
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+NC='\033[0m' # No Color
+
+check_service() {
+  local service=$1
+  local name=$2
+
+  echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+  echo "Service: $name ($service)"
+  echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+
+  if systemctl is-active "$service" >/dev/null 2>&1; then
+    echo -e "Status:        ${GREEN}✓ ACTIVE${NC}"
+  else
+    echo -e "Status:        ${RED}✗ INACTIVE${NC}"
+  fi
+
+  echo "Enabled:       $(systemctl is-enabled "$service")"
+  echo "Restart:       $(systemctl show -p Restart "$service" | cut -d= -f2)"
+  echo "RestartSec:    $(systemctl show -p RestartSec "$service" | cut -d= -f2)"
+
+  systemctl status "$service" --no-pager | grep -E "Active:|Memory:|CPU:|Main PID:" | sed 's/^/               /'
+
+  echo
+  echo "Recent logs (last 5 lines):"
+  journalctl -u "$service" -n 5 --no-pager | sed 's/^/  /'
+  echo
+}
+
+echo "╔════════════════════════════════════════════════════════════════╗"
+echo "║           INFRASTRUCTURE SERVICES HEALTH CHECK                  ║"
+echo "╚════════════════════════════════════════════════════════════════╝"
+echo
+
+# Check each service
+check_service "cloudflared.service" "Cloudflare Tunnel"
+check_service "alloy.service" "Grafana Alloy Agent"
+check_service "docker.service" "Docker Daemon"
+
+# Additional checks
+echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+echo "Additional Checks"
+echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+
+# Docker Containers
+echo "Docker Containers:"
+if docker ps -q >/dev/null 2>&1; then
+  RUNNING=$(docker ps -q | wc -l)
+  TOTAL=$(docker ps -a -q | wc -l)
+  echo "  Running: $RUNNING / $TOTAL"
+  docker ps --format "  - {{.Names}} ({{.Status}})"
+else
+  echo "  ${RED}✗ Cannot connect to Docker${NC}"
+fi
+echo
+
+# Alloy metrics
+echo "Alloy Metrics:"
+if systemctl is-active alloy.service >/dev/null 2>&1; then
+  METRICS_QUEUE=$(du -sh /var/lib/alloy/data/prometheus.remote_write.metrics_service 2>/dev/null | cut -f1 || echo "N/A")
+  LOGS_QUEUE=$(du -sh /var/lib/alloy/data/loki.source.docker.logs_integrations_docker 2>/dev/null | cut -f1 || echo "N/A")
+  echo "  Metrics queue: $METRICS_QUEUE"
+  echo "  Logs queue: $LOGS_QUEUE"
+else
+  echo "  ${YELLOW}⚠ Alloy not active${NC}"
+fi
+echo
+
+# Cloudflared tunnel
+echo "Cloudflared Tunnel:"
+if systemctl is-active cloudflared.service >/dev/null 2>&1; then
+  TUNNEL_STATUS=$(sudo systemctl status cloudflared.service --no-pager | grep -i "status" | head -1 || echo "Active")
+  echo "  $TUNNEL_STATUS"
+else
+  echo "  ${YELLOW}⚠ Cloudflared not active${NC}"
+fi
+echo
+
+# Boot-on-restart verification
+echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+echo "Boot Configuration (Start on Reboot)"
+echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+systemctl is-enabled cloudflared.service >/dev/null 2>&1 && echo -e "Cloudflared:    ${GREEN}✓ Enabled${NC}" || echo -e "Cloudflared:    ${RED}✗ Disabled${NC}"
+systemctl is-enabled alloy.service >/dev/null 2>&1 && echo -e "Alloy:          ${GREEN}✓ Enabled${NC}" || echo -e "Alloy:          ${RED}✗ Disabled${NC}"
+systemctl is-enabled docker.service >/dev/null 2>&1 && echo -e "Docker:         ${GREEN}✓ Enabled${NC}" || echo -e "Docker:         ${RED}✗ Disabled${NC}"
+
+# Summary
+echo
+echo "╔════════════════════════════════════════════════════════════════╗"
+CLOUDFLARED=$(systemctl is-active cloudflared.service >/dev/null 2>&1 && echo "✓" || echo "✗")
+ALLOY=$(systemctl is-active alloy.service >/dev/null 2>&1 && echo "✓" || echo "✗")
+DOCKER=$(systemctl is-active docker.service >/dev/null 2>&1 && echo "✓" || echo "✗")
+echo "║ Overall: Cloudflared[$CLOUDFLARED]  Alloy[$ALLOY]  Docker[$DOCKER]                         ║"
+echo "╚════════════════════════════════════════════════════════════════╝"

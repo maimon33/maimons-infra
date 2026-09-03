@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Stop all critical infrastructure services gracefully
+set -euo pipefail
+
+echo "⏹️  Stopping critical infrastructure services..."
+echo
+
+# Application containers (graceful stop)
+echo "→ Stopping application containers..."
+docker stop $(docker ps -q) 2>/dev/null || true
+sleep 2
+
+# Alloy Agent
+echo "→ Stopping Alloy Agent..."
+sudo systemctl stop alloy.service
+sleep 1
+
+# Cloudflared Tunnel
+echo "→ Stopping Cloudflared Tunnel..."
+sudo systemctl stop cloudflared.service
+sleep 1
+
+# Docker (optional - comment out if you want to keep Docker running)
+echo "→ Stopping Docker daemon..."
+sudo systemctl stop docker.service
+sleep 1
+
+echo
+echo "✅ All services stopped"
+echo
+
+# Verify
+systemctl is-active cloudflared.service >/dev/null 2>&1 && echo "  ⚠️  Cloudflared: Still active" || echo "  ✓ Cloudflared: Stopped"
+systemctl is-active alloy.service >/dev/null 2>&1 && echo "  ⚠️  Alloy: Still active" || echo "  ✓ Alloy: Stopped"
+systemctl is-active docker.service >/dev/null 2>&1 && echo "  ⚠️  Docker: Still active" || echo "  ✓ Docker: Stopped"
