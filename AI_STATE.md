@@ -13,7 +13,7 @@ Shared context for AI tools working on this project.
 - **Networking:** Cloudflare Tunnel + DNS + Zero Trust Access
 - **CI/CD:** GitHub Actions with OIDC role assumption
 - **Secrets:** AWS Secrets Manager (KMS-encrypted)
-- **Monitoring:** CloudWatch alarms + custom dashboard
+- **Monitoring:** Grafana Cloud (Alloy agent for metrics + logs)
 
 ## Key File Map
 
@@ -23,8 +23,7 @@ Shared context for AI tools working on this project.
 | `environments/prod/local.auto.tfvars` | Service definitions (hostname, port, access control) |
 | `modules/cloudflare-tunnel/` | Cloudflare Tunnel & ingress rules |
 | `modules/identity/` | GitHub OIDC provider + IAM roles |
-| `platform/compose.yaml` | Docker services on EC2 |
-| `.github/workflows/deploy-monitoring.yml` | Monitoring app deployment |
+| `platform/alloy/` | Grafana Alloy config & deployment for Grafana Cloud |
 | `ADDING_SERVICES.md` | Guide for adding new apps |
 
 ## Active Conventions
@@ -68,17 +67,16 @@ Services are defined in `local.auto.tfvars` under the `services` map. Each servi
 ## Current Status
 
 **Working:**
-- ✅ Cloudflare Tunnel routing (monitoring.maimons.dev + mosar.maimons.org)
+- ✅ Cloudflare Tunnel routing (mosar.maimons.org + app services)
 - ✅ Cloudflare Zero Trust Access (email-based auth)
-- ✅ GitHub OIDC role assumption (fixed thumbprint issue)
+- ✅ GitHub OIDC role assumption
 - ✅ Docker Compose deployments on EC2
 - ✅ Terraform state management
 
-**Recent Fixes:**
-- Fixed GitHub OIDC provider thumbprint (was missing from Terraform, causing invalid cert validation)
-- Updated workflow to explicitly set audience parameter
-- Cloudflare module now receives api_token for proper authentication
-- Session duration set to 720h (30 days) for monitoring app
+**Recent Changes:**
+- Removed local monitoring stack (Prometheus, Grafana, cAdvisor)
+- Removed monitoring app service from Terraform
+- Deployed Grafana Alloy agent to forward metrics/logs to Grafana Cloud
 
 **Known Issues:**
 - Terraform state lock sometimes sticks (use `-lock=false` for manual runs, only SSM/GitHub Actions should touch state)
@@ -95,6 +93,17 @@ Services are defined in `local.auto.tfvars` under the `services` map. Each servi
 4. **Session-based access** - Cloudflare Access provides auth layer, no app-level auth required for simple services.
 
 ## Session Log
+
+### 2026-09-03 — Migrated monitoring to Grafana Cloud with Alloy
+- **Removed:** Local monitoring stack (Prometheus, Grafana, cAdvisor, docker-proxy)
+- **Removed:** Monitoring app service from Terraform (monitor.maimons.dev)
+- **Added:** Grafana Alloy deployment with Grafana Cloud integration
+- **Files:** 
+  - Deleted `platform/grafana/` and `platform/monitoring/`
+  - Created `platform/alloy/.env` with Grafana Cloud credentials
+  - Created `platform/alloy/deploy.sh` for instance deployment
+- **Deployment:** Run `./platform/alloy/deploy.sh` to install Alloy agent on EC2
+- **Config:** Alloy pulls configuration from Grafana Cloud Fleet Management (not from local file)
 
 ### 2026-08-20 — Fixed blocking findings on the iam-users branch
 - **Critical:** `modules/iam-users` indexes `var.secret_arns` by service name, but `module.data.secret_arns` is keyed by logical secret name (`<service>/runtime`). Remapped at the module call in `environments/prod/main.tf`; added the missing `mosar/runtime` entry to `service_secret_names`. `terraform plan` now runs clean.
