@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Deploy notes, dmarcer, kubeman to EC2
-NOTES_IMAGE="${1:?Usage: deploy-services.sh <notes-image> <dmarcer-image> <kubeman-image>}"
+# Deploy notes and dmarcer to EC2 (kubeman is deployed by its own repo, see kube-man/deploy.sh)
+NOTES_IMAGE="${1:?Usage: deploy-services.sh <notes-image> <dmarcer-image>}"
 DMARCER_IMAGE="${2}"
-KUBEMAN_IMAGE="${3}"
 AWS_REGION="${AWS_REGION:-eu-central-1}"
 PLATFORM_DIR="${PLATFORM_DIR:-/opt/platform}"
 
@@ -26,27 +25,26 @@ install -d -m 0755 "${PLATFORM_DIR}"
 echo "Pulling images from ECR..."
 docker pull "${NOTES_IMAGE}" || true
 docker pull "${DMARCER_IMAGE}" || true
-docker pull "${KUBEMAN_IMAGE}" || true
 
 # Deploy via compose
 echo "Deploying services..."
-export NOTES_IMAGE DMARCER_IMAGE KUBEMAN_IMAGE
+export NOTES_IMAGE DMARCER_IMAGE
 
 docker compose \
   --project-directory "${PLATFORM_DIR}" \
   --project-name maimons-platform \
   -f "${PLATFORM_DIR}/compose.yaml" \
-  pull notes dmarcer kubeman
+  pull notes dmarcer
 
 docker compose \
   --project-directory "${PLATFORM_DIR}" \
   --project-name maimons-platform \
   -f "${PLATFORM_DIR}/compose.yaml" \
-  up --detach --no-build --remove-orphans notes dmarcer kubeman
+  up --detach --no-build --remove-orphans notes dmarcer
 
 # Health check
 echo "Waiting for service health checks..."
-for service_port in "notes:3002" "dmarcer:3004" "kubeman:3003"; do
+for service_port in "notes:3002" "dmarcer:3004"; do
   service_name="${service_port%:*}"
   port="${service_port#*:}"
 
