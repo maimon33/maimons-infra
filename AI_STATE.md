@@ -8,7 +8,7 @@ Shared context for AI tools working on this project.
 
 **Stack:**
 - **IaC:** Terraform (AWS + Cloudflare)
-- **Compute:** EC2 (t3.large, eu-central-1)
+- **Compute:** EC2 (t3.medium, 50 GB root, eu-central-1)
 - **Container:** Docker Compose
 - **Networking:** Cloudflare Tunnel + DNS + Zero Trust Access
 - **CI/CD:** GitHub Actions with OIDC role assumption
@@ -150,3 +150,12 @@ Services are defined in `local.auto.tfvars` under the `services` map. Each servi
 - `local.auto.tfvars` (gitignored) cookbook `access_emails`: two admins added (3 emails total). Applied with `-target='module.cloudflare.cloudflare_zero_trust_access_application.site["cookbook"]'` (1 change, plan JSON checked: only `policies[].include` differed). Re-plan: no changes.
 - Full plan is NOT safe to apply: 11 add / 3 change / 9 destroy (monitoring DNS, SSM params, secret, deploy role; EC2 root volume; new IAM users; dmarcer/kubeman Access apps), and it errors in `modules/iam-users` (`templatefile` for `cookbook-deploy.json`, missing policy file / key).
 
+
+### 2026-12-02 — Prod aligned with live; full plan is clean
+- tfvars now match live: `instance_type = t3.medium`, `root_volume_size = 50` (AWS can't shrink EBS; `variables.tf` defaults still say t3.large/30).
+- Removed the `module.iam_users` call, its outputs and unused locals; `state rm` done (its users were already gone from AWS). `modules/iam-users/` remains but is unused.
+- Imported the hand-made `mosar` IAM user (2 inline policies, `maimons-infra` attachment) into `environments/prod/iam-mosar.tf`. Note `mosar-ecr` grants `ecr:*` and `kms:*` on `*`.
+- Destroyed monitoring leftovers: DNS record, SSM params, deploy role, `/platform/prod/monitoring/runtime` secret (30-day recovery window). Removed the stale monitoring DNS `import` block.
+- Created Access apps for dmarcer and kubeman (they were public). Created the cookbook SSM contract params. Host `Services` tag now includes kubeman.
+- `terraform plan`: No changes. The full plan is now safe to apply.
+- Unmanaged live leftover: Cloudflare Access app "Monitoring Dashboard" (monitor.maimons.dev), which no longer has a DNS record.
