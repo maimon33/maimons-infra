@@ -3,7 +3,7 @@ set -eo pipefail
 
 # Central deployment script for all maimons services
 # Usage: ./deploy.sh <service> <operation> [--tag TAG]
-# Services: monitoring, notes, dmarcer, kubeman, mosar
+# Services: notes, dmarcer, kubeman, mosar
 # Operations: build, push, deploy, stop, restart, build-push-deploy, logs
 
 AWS_REGION="eu-central-1"
@@ -13,7 +13,6 @@ ECR_REGISTRY="${ECR_ACCOUNT}.dkr.ecr.${AWS_REGION}.amazonaws.com"
 # Get service config
 get_service_repo() {
   case "$1" in
-    monitoring) echo "maimons-infra/platform/monitoring" ;;
     notes) echo "notes" ;;
     dmarcer) echo "dmarcer" ;;
     kubeman) echo "kube-man" ;;
@@ -24,7 +23,6 @@ get_service_repo() {
 
 get_compose_path() {
   case "$1" in
-    monitoring) echo "maimons-infra/platform/monitoring/compose.yaml" ;;
     notes) echo "notes/compose.yaml" ;;
     dmarcer) echo "dmarcer/compose.yaml" ;;
     kubeman) echo "kube-man/compose.yaml" ;;
@@ -35,7 +33,6 @@ get_compose_path() {
 
 get_dockerfile_path() {
   case "$1" in
-    monitoring) echo "maimons-infra/platform/monitoring/app/Dockerfile" ;;
     notes) echo "notes/Dockerfile" ;;
     dmarcer) echo "dmarcer/Dockerfile" ;;
     kubeman) echo "kube-man/docker/Dockerfile.web" ;;
@@ -46,7 +43,6 @@ get_dockerfile_path() {
 
 get_port() {
   case "$1" in
-    monitoring) echo "3000" ;;
     notes) echo "3002" ;;
     dmarcer) echo "3004" ;;
     kubeman) echo "3003" ;;
@@ -72,7 +68,7 @@ done
 if [[ -z "$SERVICE" ]] || [[ -z "$OPERATION" ]]; then
   echo "Usage: $0 <service> <operation> [--tag TAG]"
   echo ""
-  echo "Services: monitoring, notes, dmarcer, kubeman, mosar"
+  echo "Services: notes, dmarcer, kubeman, mosar"
   echo "Operations:"
   echo "  build                 - Build docker image"
   echo "  push                  - Push to ECR"
