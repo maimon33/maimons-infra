@@ -1,0 +1,179 @@
+#!/usr/bin/env bash
+# Operator CLI for the maimons-infra EC2 host. Runs from your machine; remote work goes through SSM.
+# Requires: authenticated aws CLI, session-manager-plugin, jq.
+set -euo pipefail
+
+REGION="${INFRA_REGION:-eu-central-1}"
+INSTANCE_ID="${INFRA_INSTANCE_ID:-i-0103a5cecf6618658}"
+HOST_REPO="/home/ec2-user/maimons-infra"
+CORE_SERVICES="cloudflared alloy docker"
+APP_SERVICES="mosar notes kubeman dmarcer"
+
+die() {
+  echo "infra: $*" >&2
+  exit 1
+}
+
+app_info() {
+  case "$1" in
+    mosar) echo "mosar 3001 mosar.maimons.org" ;;
+    notes) echo "platform-notes 3002 notes.maimons.dev" ;;
+    kubeman) echo "kubeman 3003 kubeman.maimons.dev" ;;
+    dmarcer) echo "platform-dmarcer 3004 dmarcer.maimons.dev" ;;
+    *) return 1 ;;
+  esac
+}
+
+is_core() { [[ " $CORE_SERVICES " == *" $1 "* ]]; }
+is_app() { app_info "$1" >/dev/null 2>&1; }
+require_service() { is_core "$1" || is_app "$1" || die "unknown service '$1' (see: infra services list)"; }
+
+run_remote() {
+  local command="$1" id result status code
+  id=$(aws ssm send-command \
+    --region "$REGION" \
+    --instance-ids "$INSTANCE_ID" \
+    --document-name AWS-RunShellScript \
+    --parameters "$(jq -cn --arg c "$command" '{commands: [$c]}')" \
+    --query 'Command.CommandId' --output text)
+  aws ssm wait command-executed --region "$REGION" --command-id "$id" --instance-id "$INSTANCE_ID" >/dev/null 2>&1 || true
+  result=$(aws ssm get-command-invocation --region "$REGION" --command-id "$id" --instance-id "$INSTANCE_ID" --output json)
+  status=$(jq -r '.Status' <<<"$result")
+  code=$(jq -r '.ResponseCode' <<<"$result")
+  jq -r '.StandardOutputContent' <<<"$result"
+  jq -r '.StandardErrorContent' <<<"$result" >&2
+  [[ "$status" == "Success" ]] || echo "infra: remote command finished with status $status" >&2
+  return "$code"
+}
+
+cmd_services() {
+  local sub="${1:-}"
+  shift || true
+  case "$sub" in
+    list) services_list ;;
+    status) services_status "$@" ;;
+    logs) services_logs "$@" ;;
+    *) die "usage: infra services <list|status [service]|logs <service> [lines]>" ;;
+  esac
+}
+
+services_list() {
+  local svc container port host
+  printf '%-12s %-6s %-18s %-6s %s\n' SERVICE KIND CONTAINER PORT HOST
+  for svc in $CORE_SERVICES; do
+    printf '%-12s %-6s %-18s %-6s %s\n' "$svc" core "$svc.service" - -
+  done
+  for svc in $APP_SERVICES; do
+    read -r container port host <<<"$(app_info "$svc")"
+    printf '%-12s %-6s %-18s %-6s %s\n' "$svc" app "$container" "$port" "$host"
+  done
+}
+
+services_status() {
+  local targets="${1:-$CORE_SERVICES $APP_SERVICES}" script="" svc container
+  for svc in $targets; do
+    require_service "$svc"
+    if is_core "$svc"; then
+      script+="echo \"$svc \$(systemctl is-active $svc.service)\";"
+    else
+      read -r container _ _ <<<"$(app_info "$svc")"
+      script+="echo \"$svc \$(docker inspect -f '{{.State.Status}} restarts={{.RestartCount}}' $container 2>&1)\";"
+    fi
+  done
+  run_remote "$script"
+}
+
+services_logs() {
+  local svc="${1:-}" lines="${2:-100}" container command
+  [[ -n "$svc" ]] || die "usage: infra services logs <service> [lines]"
+  require_service "$svc"
+  [[ "$lines" =~ ^[0-9]+$ ]] || die "lines must be a number"
+  if is_core "$svc"; then
+    command="journalctl -u $svc.service -n $lines --no-pager"
+  else
+    read -r container _ _ <<<"$(app_info "$svc")"
+    command="docker logs --tail $lines $container 2>&1"
+  fi
+  run_remote "$command"
+}
+
+os_stats() {
+  cat <<'EOF'
+echo "== CPU ($(nproc) cores)"; uptime; top -bn1 | grep '^%Cpu'
+echo "== MEMORY"; free -h
+echo "== STORAGE"; df -h -x tmpfs -x devtmpfs -x overlay
+echo "== NETWORK"; ip -br addr
+awk 'NR>2 && $1 != "lo:" {printf "%-10s rx %.1f MiB  tx %.1f MiB\n", $1, $2/1048576, $10/1048576}' /proc/net/dev
+EOF
+}
+
+cmd_host() {
+  case "${1:-}" in
+    status) run_remote "$HOST_REPO/scripts/services status
+$(os_stats)" ;;
+    health) run_remote "$HOST_REPO/scripts/services health" ;;
+    *) die "usage: infra host <status|health>" ;;
+  esac
+}
+
+cmd_restart() {
+  local svc="${1:-}" container
+  [[ -n "$svc" ]] || die "usage: infra restart <service|all>"
+  if [[ "$svc" == all ]]; then
+    run_remote "$HOST_REPO/scripts/services restart all"
+    return
+  fi
+  require_service "$svc"
+  if is_core "$svc"; then
+    run_remote "sudo systemctl restart $svc.service && systemctl is-active $svc.service"
+  else
+    read -r container _ _ <<<"$(app_info "$svc")"
+    run_remote "docker restart $container >/dev/null && docker inspect -f '{{.State.Status}}' $container"
+  fi
+}
+
+cmd_exec() {
+  [[ $# -gt 0 ]] || die "usage: infra exec <command...>"
+  run_remote "$*"
+}
+
+cmd_ssh() {
+  exec aws ssm start-session --region "$REGION" --target "$INSTANCE_ID"
+}
+
+usage() {
+  cat <<EOF
+Usage: infra <command> [args]
+
+Commands:
+  services list                  List known core and app services
+  services status [service]      Show state of all services, or one
+  services logs <service> [n]    Last n log lines (default 100)
+  host status                    Host overview (scripts/services status)
+  host health                    Detailed host health (scripts/services health)
+  restart <service|all>          Restart a service; "all" restarts core services
+  exec <command...>              Run a shell command on the host (as root)
+  ssh                            Open an interactive shell on the host via SSM
+  help                           Show this help
+
+Environment:
+  INFRA_INSTANCE_ID   EC2 instance (default i-0103a5cecf6618658)
+  INFRA_REGION        AWS region (default eu-central-1)
+EOF
+}
+
+main() {
+  local cmd="${1:-help}"
+  shift || true
+  case "$cmd" in
+    services) cmd_services "$@" ;;
+    host) cmd_host "$@" ;;
+    restart) cmd_restart "$@" ;;
+    exec) cmd_exec "$@" ;;
+    ssh) cmd_ssh ;;
+    help|-h|--help) usage ;;
+    *) die "unknown command '$cmd' (see: infra help)" ;;
+  esac
+}
+
+main "$@"

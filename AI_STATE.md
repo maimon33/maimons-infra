@@ -25,6 +25,7 @@ Shared context for AI tools working on this project.
 | `modules/identity/` | GitHub OIDC provider + IAM roles |
 | `platform/alloy/` | Grafana Alloy config & deployment for Grafana Cloud |
 | `ADDING_SERVICES.md` | Guide for adding new apps |
+| `scripts/infra` | Operator CLI run from laptop; runs commands on the EC2 host via SSM (`services`, `host`, `restart`, `exec`, `ssh`). Service registry is a hardcoded `case` table in the script |
 
 ## Active Conventions
 
@@ -94,6 +95,12 @@ Services are defined in `local.auto.tfvars` under the `services` map. Each servi
 
 ## Session Log
 
+### 2026-10-11 — Added `scripts/infra` operator CLI
+- **What:** Laptop-side CLI that runs commands on the EC2 host through SSM `send-command`; `infra ssh` uses `start-session`. Host-level commands delegate to the existing on-host `scripts/services`.
+- **Registry:** Services are hardcoded in `scripts/infra` (`app_info`, `CORE_SERVICES`, `APP_SERVICES`). When adding an app, update both `local.auto.tfvars` and this script.
+- **Host:** `i-0103a5cecf6618658` (`maimons-infra-host`, eu-central-1, running). Verified via AWS profile `maimon`. `platform/alloy/deploy.sh` still points at `i-0514c3cee4f0f8b26`, which does not exist in this account.
+- **Open:** Live instance is `t3.medium`, but `local.auto.tfvars` declares `t3.large`. Not yet run end-to-end over SSM.
+
 ### 2026-09-03 — Migrated monitoring to Grafana Cloud with Alloy
 - **Removed:** Local monitoring stack (Prometheus, Grafana, cAdvisor, docker-proxy)
 - **Removed:** Monitoring app service from Terraform (monitor.maimons.dev)
@@ -131,3 +138,15 @@ Services are defined in `local.auto.tfvars` under the `services` map. Each servi
 - **Completed:** EC2 instance + Cloudflare Tunnel + monitoring + mosar services
 - **Services:** monitoring.maimons.dev (port 3000) + mosar.maimons.org (port 3001)
 - **Status:** Infrastructure working, services accessible with Cloudflare Access auth
+
+### 2026-11-30 — cookbook runtime secret; monitoring ECR repo removed
+- `local.auto.tfvars`: `service_secret_names += "cookbook/runtime"`; targeted apply created `/platform/prod/cookbook/runtime` and updated `module.identity.aws_iam_role_policy.host`.
+- The host-policy target drags in `module.data.aws_ecr_repository.service["monitoring"]` destroy (key no longer in `services`); user approved deleting it — images batch-deleted first (no `force_delete`), repo destroyed.
+- `modules/identity`: added `s3:ListBucket` + bucket ARN for `maimons-infra` to match the live policy (deploy-service.yml "sync" mode needs it). Live had it; code didn't.
+- `-exclude` is not available in Terraform 1.10–1.17.2. TF 1.17.2 installed via tfenv but default stays 1.10.0.
+- Remaining monitoring leftovers in state: DNS record, SSM contract params, `/platform/prod/monitoring/runtime` secret, deployment role.
+
+### 2026-12-02 — cookbook Access: two more admins
+- `local.auto.tfvars` (gitignored) cookbook `access_emails`: two admins added (3 emails total). Applied with `-target='module.cloudflare.cloudflare_zero_trust_access_application.site["cookbook"]'` (1 change, plan JSON checked: only `policies[].include` differed). Re-plan: no changes.
+- Full plan is NOT safe to apply: 11 add / 3 change / 9 destroy (monitoring DNS, SSM params, secret, deploy role; EC2 root volume; new IAM users; dmarcer/kubeman Access apps), and it errors in `modules/iam-users` (`templatefile` for `cookbook-deploy.json`, missing policy file / key).
+

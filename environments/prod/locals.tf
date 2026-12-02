@@ -25,5 +25,5 @@ locals {
 
   name_prefix = var.project_name
   environment = var.environment
-  services    = ["mosar", "monitoring"]
+  services    = keys(var.services)
 }

@@ -63,7 +63,7 @@ resource "cloudflare_zero_trust_access_application" "site" {
 
   destinations = [{
     type = "public"
-    uri  = "${each.value.hostname}${each.value.access_path}*"
+    uri  = "${each.value.hostname}${each.value.access_path}"
   }]
 
   policies = [{

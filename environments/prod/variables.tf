@@ -149,7 +149,7 @@ variable "services" {
   validation {
     condition = alltrue([
       for service in values(var.services) : service.service_name != "monitoring" || (
-        service.access_paths != null && length(lookup(service.access_paths, "/", [])) > 0
+        service.access_paths != null && try(length(lookup(service.access_paths, "/", [])) > 0, false)
       )
     ])
     error_message = "The monitoring service must protect the root path (/) with at least one allowed email address."
