@@ -39,14 +39,3 @@ output "instance_id" {
 }
 
 
-output "iam_user_names" {
-  description = "IAM user names for service deployment"
-  value       = module.iam_users.user_names
-}
-
-output "maimons_infra_user_name" {
-  description = "Maimons-infra deployment IAM user name (for deploy-service workflow)"
-  value       = module.iam_users.maimons_infra_user_name
-}
-
-

@@ -18,8 +18,3 @@ import {
   id = "6f74b16f5d9fbaa7ec6c57253dc321e8/a9fa10be32af76d936dad7dccac574fb"
   to = module.cloudflare.cloudflare_dns_record.site["notes"]
 }
-
-import {
-  id = "6f74b16f5d9fbaa7ec6c57253dc321e8/a67316fca5d7102a01053396541215ad"
-  to = module.cloudflare.cloudflare_dns_record.site["monitoring"]
-}

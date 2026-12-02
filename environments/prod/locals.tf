@@ -9,7 +9,7 @@ locals {
     for name, service in var.services : name => {
       access_emails = service.access_emails
       access_path   = service.access_path
-      access_paths  = lookup(service, "access_paths", null)  # Optional path-based access
+      access_paths  = lookup(service, "access_paths", null) # Optional path-based access
       hostname      = service.hostname
     }
   }
@@ -23,7 +23,5 @@ locals {
     }
   }
 
-  name_prefix = var.project_name
-  environment = var.environment
-  services    = keys(var.services)
+  services = keys(var.services)
 }
