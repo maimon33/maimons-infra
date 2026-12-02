@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# Show status of critical infrastructure services
+set -euo pipefail
+
+echo "╔══════════════════════════════════════════════════════════════╗"
+echo "║        MAIMONS-INFRA CRITICAL SERVICES STATUS                ║"
+echo "╚══════════════════════════════════════════════════════════════╝"
+echo
+
+# Cloudflared Tunnel
+echo "📡 CLOUDFLARED TUNNEL"
+echo "─────────────────────────────────────────────────────────────"
+if systemctl is-active cloudflared.service >/dev/null 2>&1; then
+  echo "Status:    🟢 ACTIVE"
+  systemctl status cloudflared.service --no-pager | grep -E "Active:|Memory:|CPU:" | sed 's/^/             /'
+else
+  echo "Status:    🔴 INACTIVE"
+fi
+echo "Enabled:   $(systemctl is-enabled cloudflared.service)"
+echo
+
+# Alloy Agent
+echo "📊 ALLOY AGENT (Grafana Cloud)"
+echo "─────────────────────────────────────────────────────────────"
+if systemctl is-active alloy.service >/dev/null 2>&1; then
+  echo "Status:    🟢 ACTIVE"
+  systemctl status alloy.service --no-pager | grep -E "Active:|Memory:|CPU:" | sed 's/^/             /'
+else
+  echo "Status:    🔴 INACTIVE"
+fi
+echo "Enabled:   $(systemctl is-enabled alloy.service)"
+echo
+
+# Docker Service
+echo "🐳 DOCKER SERVICE"
+echo "─────────────────────────────────────────────────────────────"
+if systemctl is-active docker.service >/dev/null 2>&1; then
+  echo "Status:    🟢 ACTIVE"
+else
+  echo "Status:    🔴 INACTIVE"
+fi
+echo "Enabled:   $(systemctl is-enabled docker.service)"
+echo
+
+# Docker Containers
+echo "📦 APPLICATION CONTAINERS"
+echo "─────────────────────────────────────────────────────────────"
+docker ps --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}" | awk '
+NR==1 { printf "%-25s %-30s %s\n", "Name", "Status", "Ports"; next }
+{
+  status = $2
+  if (status ~ /Up/) {
+    icon = "🟢"
+  } else {
+    icon = "🔴"
+  }
+  printf "%s %-23s %-30s %s\n", icon, $1, status, $3
+}
+'
+echo
+
+# Docker Restart Policies
+echo "🔄 RESTART POLICIES"
+echo "─────────────────────────────────────────────────────────────"
+docker inspect $(docker ps -q) --format="{{.Name}}: {{.HostConfig.RestartPolicy.Name}}" 2>/dev/null | \
+  sed 's/^\/\(.*\):/\1:/' | column -t
+echo
+
+# Summary
+echo "╔══════════════════════════════════════════════════════════════╗"
+CLOUDFLARED_OK=$(systemctl is-active cloudflared.service >/dev/null 2>&1 && echo "✓" || echo "✗")
+ALLOY_OK=$(systemctl is-active alloy.service >/dev/null 2>&1 && echo "✓" || echo "✗")
+DOCKER_OK=$(systemctl is-active docker.service >/dev/null 2>&1 && echo "✓" || echo "✗")
+CONTAINERS=$(docker ps -q | wc -l)
+
+echo "║ Cloudflared: $CLOUDFLARED_OK  |  Alloy: $ALLOY_OK  |  Docker: $DOCKER_OK  |  Containers Running: $CONTAINERS           ║"
+echo "╚══════════════════════════════════════════════════════════════╝"

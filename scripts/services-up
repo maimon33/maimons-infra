@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Start all critical infrastructure services
+set -euo pipefail
+
+echo "🚀 Starting critical infrastructure services..."
+echo
+
+# Docker
+echo "→ Starting Docker..."
+sudo systemctl start docker.service
+sleep 1
+
+# Cloudflared Tunnel
+echo "→ Starting Cloudflared Tunnel..."
+sudo systemctl start cloudflared.service
+sleep 2
+
+# Alloy Agent
+echo "→ Starting Alloy Agent..."
+sudo systemctl start alloy.service
+sleep 2
+
+# Application containers
+echo "→ Starting application containers..."
+if command -v docker-compose >/dev/null 2>&1 && [ -f /home/ec2-user/docker-compose.yml ]; then
+  cd /home/ec2-user
+  docker-compose up -d 2>/dev/null || true
+elif command -v docker >/dev/null 2>&1; then
+  docker start $(docker ps -a -q --filter "status=exited") 2>/dev/null || true
+fi
+
+echo
+sleep 2
+echo "✅ Services started. Checking status..."
+echo
+
+# Show status
+systemctl is-active cloudflared.service >/dev/null 2>&1 && echo "  ✓ Cloudflared: ACTIVE" || echo "  ✗ Cloudflared: FAILED"
+systemctl is-active alloy.service >/dev/null 2>&1 && echo "  ✓ Alloy: ACTIVE" || echo "  ✗ Alloy: FAILED"
+systemctl is-active docker.service >/dev/null 2>&1 && echo "  ✓ Docker: ACTIVE" || echo "  ✗ Docker: FAILED"
+echo "  Running containers: $(docker ps -q | wc -l)"

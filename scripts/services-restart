@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Restart critical infrastructure services
+set -euo pipefail
+
+echo "🔄 Restarting critical infrastructure services..."
+echo
+
+# Parse arguments
+SERVICE="${1:-all}"
+
+case "$SERVICE" in
+  cloudflared)
+    echo "→ Restarting Cloudflared Tunnel..."
+    sudo systemctl restart cloudflared.service
+    sleep 2
+    systemctl is-active cloudflared.service >/dev/null 2>&1 && echo "✓ Cloudflared restarted" || echo "✗ Cloudflared failed to start"
+    ;;
+  alloy)
+    echo "→ Restarting Alloy Agent..."
+    sudo systemctl restart alloy.service
+    sleep 2
+    systemctl is-active alloy.service >/dev/null 2>&1 && echo "✓ Alloy restarted" || echo "✗ Alloy failed to start"
+    ;;
+  docker)
+    echo "→ Restarting Docker..."
+    sudo systemctl restart docker.service
+    sleep 3
+    systemctl is-active docker.service >/dev/null 2>&1 && echo "✓ Docker restarted" || echo "✗ Docker failed to start"
+    ;;
+  all)
+    echo "→ Restarting Docker..."
+    sudo systemctl restart docker.service
+    sleep 2
+
+    echo "→ Restarting Cloudflared Tunnel..."
+    sudo systemctl restart cloudflared.service
+    sleep 2
+
+    echo "→ Restarting Alloy Agent..."
+    sudo systemctl restart alloy.service
+    sleep 2
+
+    echo
+    echo "✅ All services restarted"
+    systemctl is-active cloudflared.service >/dev/null 2>&1 && echo "  ✓ Cloudflared: ACTIVE" || echo "  ✗ Cloudflared: FAILED"
+    systemctl is-active alloy.service >/dev/null 2>&1 && echo "  ✓ Alloy: ACTIVE" || echo "  ✗ Alloy: FAILED"
+    systemctl is-active docker.service >/dev/null 2>&1 && echo "  ✓ Docker: ACTIVE" || echo "  ✗ Docker: FAILED"
+    ;;
+  *)
+    echo "Usage: $0 [all|cloudflared|alloy|docker]"
+    exit 1
+    ;;
+esac

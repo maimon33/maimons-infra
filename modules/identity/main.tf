@@ -30,9 +30,11 @@ data "aws_iam_policy_document" "host" {
   statement {
     actions = [
       "s3:GetObject",
+      "s3:ListBucket",
     ]
     effect = "Allow"
     resources = [
+      "arn:aws:s3:::maimons-infra",
       "arn:aws:s3:::maimons-infra/*",
     ]
   }
@@ -158,6 +160,9 @@ data "aws_iam_policy_document" "github_oidc_assume" {
         "maimon33/trufo",
         "maimon33/uptime",
         "maimon33/games",
+        "maimon33/scaler",
+        "maimon33/mindtrails",
+        "maimon33/cookbook",
       ]
     }
   }

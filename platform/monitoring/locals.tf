@@ -1,1 +1,0 @@
-../../environments/prod/locals.tf
