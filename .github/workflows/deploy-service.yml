@@ -6,7 +6,6 @@ name: Deploy Service
 # - ECR mode:       docker_compose_path = "path/to/compose.yml" (build image, deploy from repo)
 #
 # Examples:
-#   S3-only:  deploy-monitoring.yml → calls with service_name="monitoring" (no docker_compose_path)
 #   ECR:      deploys mosar → calls with service_name="mosar", docker_compose_path="docker-compose.yml"
 
 on:

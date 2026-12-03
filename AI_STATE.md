@@ -159,3 +159,6 @@ Services are defined in `local.auto.tfvars` under the `services` map. Each servi
 - Created Access apps for dmarcer and kubeman (they were public). Created the cookbook SSM contract params. Host `Services` tag now includes kubeman.
 - `terraform plan`: No changes. The full plan is now safe to apply.
 - Unmanaged live leftover: Cloudflare Access app "Monitoring Dashboard" (monitor.maimons.dev), which no longer has a DNS record.
+### 2026-12-03 — Removed dead monitoring deploy path
+- Deleted `deploy-monitoring.sh`, `.github/workflows/deploy-monitoring.yml`, `docs/monitoring.md` and the `monitoring` entries in `deploy.sh`/README; `platform/monitoring` and its ECR repo were already gone (2026-11-30). Platform monitoring is Grafana Cloud via Alloy.
+- No `monitor.maimons.dev` references remain in `*.tf`/`*.tfvars`.
