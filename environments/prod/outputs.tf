@@ -28,11 +28,6 @@ output "cloudflare_tunnel_token_secret_arn" {
   value       = module.cloudflare_tunnel.tunnel_token_secret_arn
 }
 
-output "elastic_ip" {
-  description = "Elastic IP assigned to direct Cloudflare ingress."
-  value       = module.compute.elastic_ip
-}
-
 output "instance_id" {
   description = "ID of the shared EC2 host."
   value       = module.compute.instance_id
