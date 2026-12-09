@@ -81,7 +81,7 @@ variable "github_repository_subjects" {
 variable "instance_type" {
   description = "EC2 instance type for the shared host."
   type        = string
-  default     = "t3.large"
+  default     = "t8i.small"
 }
 
 variable "key_name" {
