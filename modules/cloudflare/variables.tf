@@ -7,6 +7,7 @@ variable "cloudflare_api_token" {
 variable "direct_origin_ip" {
   description = "Elastic IP used by proxied A records when Tunnel is disabled."
   type        = string
+  default     = null
 }
 
 variable "manage_cache_rules" {

@@ -8,7 +8,7 @@ Shared context for AI tools working on this project.
 
 **Stack:**
 - **IaC:** Terraform (AWS + Cloudflare)
-- **Compute:** EC2 (t3.medium, 50 GB root, eu-central-1)
+- **Compute:** EC2 (t8i.small, 2 GB RAM + 2 GB swap file, swappiness 10, 50 GB root, eu-central-1)
 - **Container:** Docker Compose
 - **Networking:** Cloudflare Tunnel + DNS + Zero Trust Access
 - **CI/CD:** GitHub Actions with OIDC role assumption
@@ -162,3 +162,12 @@ Services are defined in `local.auto.tfvars` under the `services` map. Each servi
 ### 2026-12-03 — Removed dead monitoring deploy path
 - Deleted `deploy-monitoring.sh`, `.github/workflows/deploy-monitoring.yml`, `docs/monitoring.md` and the `monitoring` entries in `deploy.sh`/README; `platform/monitoring` and its ECR repo were already gone (2026-11-30). Platform monitoring is Grafana Cloud via Alloy.
 - No `monitor.maimons.dev` references remain in `*.tf`/`*.tfvars`.
+
+### 2026-12-09 — Host downsized to t8i.small with swap; container memory caps
+- Instance `t3.medium` → `t8i.small` (2 GB, x86, same AMI/disk). tfvars (gitignored) and `environments/prod/variables.tf` default updated; `terraform plan` clean. Cost ~$35 → ~$21/month
+- 2 GB `/swapfile` + `vm.swappiness=10` (`/etc/sysctl.d/99-swap.conf`, fstab). Done live over SSM and added to `modules/compute/user-data.sh` (user_data is in `ignore_changes`, so no replacement)
+- Every container is now memory-capped: mosar 768m (mosar repo `docker-compose.prod.yml`), kubeman 256m / shell 384m / gateway, aws, bootstrap 128m (kube-man `compose.prod.yml`); platform containers were already 512m
+- Pre-change 4-week peak was ~29% of 4 GB (~1.1 GB), except a 73% spike on 2026-12-08 ~17:00 UTC from mosar's in-app JSON backup, which has since been disabled
+- The `terraform apply` failed mid-way on a local DNS error after stopping the host; type change and start were finished with the AWS CLI. If an apply dies after "stop", check the instance isn't left stopped
+- Rollback: `modify-instance-attribute` back to t3.medium (stop/start). AWS Backup AMI `ami-096ec97bca37fdfa3` (2026-12-09 02:14 UTC) predates all of this
+- Elastic IP removed (resource, association and `elastic_ip` outputs; `direct_origin_ip` in `modules/cloudflare` now defaults to null). It only fed A records for a tunnel-less setup; DNS uses the tunnel CNAME. Host now uses an auto-assigned public IP that changes on stop/start; nothing depends on it. Setting `tunnel_cname = null` would now need an origin IP passed in again
