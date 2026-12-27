@@ -161,6 +161,7 @@ data "aws_iam_policy_document" "github_oidc_assume" {
         "maimon33/uptime",
         "maimon33/games",
         "maimon33/scaler",
+        "maimon33/do",
         "maimon33/mindtrails",
         "maimon33/cookbook",
       ]

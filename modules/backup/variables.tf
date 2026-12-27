@@ -14,14 +14,14 @@ variable "name_prefix" {
 }
 
 variable "resource_arns" {
-  description = "ARNs of EC2 and EBS resources protected by AWS Backup."
+  description = "ARNs of resources protected by AWS Backup."
   type        = list(string)
 }
 
 variable "retention_days" {
   description = "Number of days recovery points remain in the AWS Backup vault."
   type        = number
-  default     = 35
+  default     = 7
 }
 
 variable "schedule" {
