@@ -78,7 +78,7 @@ module "backup" {
   environment   = var.environment
   kms_key_arn   = module.data.kms_key_arn
   name_prefix   = var.project_name
-  resource_arns = [module.compute.instance_arn, module.compute.data_volume_arn]
+  resource_arns = [module.compute.instance_arn]
   tags          = local.common_tags
 }
 

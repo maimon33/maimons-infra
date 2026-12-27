@@ -36,8 +36,15 @@ resource "aws_backup_vault" "platform" {
 
 resource "aws_backup_vault_lock_configuration" "platform" {
   backup_vault_name   = aws_backup_vault.platform.name
-  min_retention_days  = var.retention_days
+  min_retention_days  = 35
   changeable_for_days = 3
+}
+
+resource "aws_backup_vault" "daily" {
+  kms_key_arn = var.kms_key_arn
+  name        = "${var.name_prefix}-daily"
+
+  tags = var.tags
 }
 
 resource "aws_backup_plan" "platform" {
@@ -49,7 +56,7 @@ resource "aws_backup_plan" "platform" {
     rule_name                = "daily"
     schedule                 = var.schedule
     start_window             = 60
-    target_vault_name        = aws_backup_vault.platform.name
+    target_vault_name        = aws_backup_vault.daily.name
 
     lifecycle {
       delete_after = var.retention_days

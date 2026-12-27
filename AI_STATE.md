@@ -171,3 +171,10 @@ Services are defined in `local.auto.tfvars` under the `services` map. Each servi
 - The `terraform apply` failed mid-way on a local DNS error after stopping the host; type change and start were finished with the AWS CLI. If an apply dies after "stop", check the instance isn't left stopped
 - Rollback: `modify-instance-attribute` back to t3.medium (stop/start). AWS Backup AMI `ami-096ec97bca37fdfa3` (2026-12-09 02:14 UTC) predates all of this
 - Elastic IP removed (resource, association and `elastic_ip` outputs; `direct_origin_ip` in `modules/cloudflare` now defaults to null). It only fed A records for a tunnel-less setup; DNS uses the tunnel CNAME. Host now uses an auto-assigned public IP that changes on stop/start; nothing depends on it. Setting `tunnel_cname = null` would now need an origin IP passed in again
+
+### 2026-12-27 — Backups moved to an unlocked vault, 7-day retention
+- `modules/backup`: new `maimons-infra-daily` vault (no lock) is the daily plan's target; `retention_days` default 35 → 7. Only the host instance is selected: its AMI already includes the data volume (`/dev/sdf`).
+- `maimons-infra-platform` vault stays in code: its lock (35-day minimum) is permanent since 2026-08-13, so `min_retention_days` is hardcoded and must not follow `retention_days`. Its recovery points expire by themselves, the last around 2027-01-30.
+- The broken DLM policy `policy-0d4f6be3f0946bb48` was never in Terraform; deleted with the AWS CLI. No DLM policies remain.
+- `modules/identity`: added `maimon33/do` to the `maimons-infra-github-ssm` trust policy; it was live but missing from code. Applied; full `terraform plan` shows no changes.
+- Follow-up: confirm the first recovery point lands in `maimons-infra-daily` after the next 02:00 UTC run.
